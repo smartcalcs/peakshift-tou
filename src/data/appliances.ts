@@ -28,8 +28,8 @@ export const DEFAULT_APPLIANCES: ApplianceItem[] = [
   {
     id: 'dishwasher',
     name: 'Dishwasher',
-    watts: 1800,
-    hoursPerRun: 1.5,
+    watts: 1500,
+    hoursPerRun: 1,
     runsPerWeek: 5,
     enabled: true,
     currentTier: 'peak',

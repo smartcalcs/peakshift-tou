@@ -24,6 +24,19 @@ test('calculateMonthlyKwh matches Watts * Hours / 1000 * Runs/Week * (52/12)', (
   assert.equal(Math.round(expected * 100) / 100, 65);
 });
 
+test('Dishwasher uses realistic defaults (1,500W, 1 hr active heating, 1.5 kWh/cycle, 5x/week)', () => {
+  const pse327 = getPresetById('pse-327');
+  const dishwasher = DEFAULT_APPLIANCES.find((a) => a.id === 'dishwasher')!;
+  const impact = calculateApplianceImpact(dishwasher, pse327.winter);
+
+  assert.equal(dishwasher.watts, 1500);
+  assert.equal(dishwasher.hoursPerRun, 1);
+  assert.equal(dishwasher.runsPerWeek, 5);
+  assert.ok(Math.abs(impact.kwhPerRun - 1.5) < 1e-9);
+  assert.ok(Math.abs(impact.monthlyKwh - 32.5) < 1e-6);
+  assert.ok(impact.monthlySavings > 10 && impact.monthlySavings < 20);
+});
+
 test('PSE Schedule 327 Winter savings calculation for Level 2 EV Charger', () => {
   const pse327 = getPresetById('pse-327');
   const ev = DEFAULT_APPLIANCES.find((a) => a.id === 'ev-charger-l2')!;

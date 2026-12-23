@@ -1,4 +1,4 @@
-import { ArrowUpRight, Car, PlugZap, Timer } from 'lucide-react';
+import { Activity, ArrowUpRight, Car, PlugZap } from 'lucide-react';
 
 interface SmartToolCard {
   id: string;
@@ -18,7 +18,7 @@ const SMART_TOOLS: SmartToolCard[] = [
     description:
       'Automate space heaters, dehumidifiers, window AC units, and garage freezers so they shut off automatically before peak utility hours begin.',
     typicalSavings: 'Typical payback: 2–4 months',
-    href: 'https://www.amazon.com/s?k=heavy+duty+smart+plug+15a+20a+energy+monitoring',
+    href: 'https://link.amazon/B0j1AB1t4',
     icon: PlugZap,
   },
   {
@@ -28,18 +28,18 @@ const SMART_TOOLS: SmartToolCard[] = [
     description:
       'Schedule overnight charging during Super Off-Peak hours (such as 11 PM–7 AM) directly from an app so you plug in once and never pay peak charging rates.',
     typicalSavings: 'Highest ROI load in most homes',
-    href: 'https://www.amazon.com/s?k=smart+level+2+ev+charger+wifi+scheduling',
+    href: 'https://link.amazon/B02pIYD7K',
     icon: Car,
   },
   {
-    id: 'water-heater-timer',
-    title: 'Programmable Water Heater Timer',
-    category: '240V Load Controller',
+    id: 'whole-home-energy-monitor',
+    title: 'Whole-Home Energy Monitor',
+    category: 'Real-Time Circuit Tracking',
     description:
-      'Turn your existing electric tank into a thermal battery by pre-heating water during low-cost off-peak windows and coasting silently through peak periods.',
-    typicalSavings: 'Cuts water-heating peak draw by up to 80%',
-    href: 'https://www.amazon.com/s?k=240v+programmable+electric+water+heater+timer',
-    icon: Timer,
+      'Track up to 16 individual circuits inside your breaker panel in real time so you can spot hidden peak-hour loads and verify your actual TOU savings.',
+    typicalSavings: 'Tracks up to 16 circuits',
+    href: 'https://link.amazon/B05Q1N1W5',
+    icon: Activity,
   },
 ];
 
@@ -60,7 +60,7 @@ export function SmartToolsSection() {
           </p>
         </div>
         <p className="text-xs text-slate-500">
-          Affiliate links may earn a commission at no extra cost to you.
+          As an Amazon Associate, I earn from qualifying purchases.
         </p>
       </div>
 
@@ -97,7 +97,7 @@ export function SmartToolsSection() {
                 <a
                   href={tool.href}
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="noopener noreferrer sponsored"
                   className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   Compare options
