@@ -15,19 +15,32 @@ import { SmartToolsSection } from './components/SmartToolsSection';
 import { UtilityRatePanel } from './components/UtilityRatePanel';
 import { DEFAULT_APPLIANCES, type ApplianceItem } from './data/appliances';
 import {
+  getBlendedAnnualLabel,
   getPresetById,
   getSeasonLabel,
   getTierLabels,
   getWeekendPeakBehavior,
   type RateTier,
   type Season,
+  type TierRateNumbers,
 } from './data/utilityPresets';
 import {
   calculatePortfolioSummary,
   expandHourRange,
+  selectEvOnlyAppliances,
   shiftAllEnabledToCheapest,
+  sumDeliveryAndSupplyRates,
+  toggleAllAppliances,
   type ActiveRates,
 } from './utils/calculations';
+
+function zeroDeliveryFor(rates: TierRateNumbers): TierRateNumbers {
+  return {
+    peak: 0,
+    offPeak: 0,
+    superOffPeak: rates.superOffPeak !== null ? 0 : null,
+  };
+}
 
 export default function App() {
   const [selectedPresetId, setSelectedPresetId] = useState<string>('pse-327');
@@ -47,10 +60,34 @@ export default function App() {
       superOffPeak: initial.superOffPeak,
     };
   });
+  const [isSplitMode, setIsSplitMode] = useState<boolean>(false);
+  const [deliveryRates, setDeliveryRates] = useState<TierRateNumbers>(() =>
+    zeroDeliveryFor(getPresetById('pse-327').winter),
+  );
+  const [supplyRates, setSupplyRates] = useState<TierRateNumbers>(() => {
+    const initial = getPresetById('pse-327').winter;
+    return {
+      peak: initial.peak,
+      offPeak: initial.offPeak,
+      superOffPeak: initial.superOffPeak,
+    };
+  });
   const [hasCustomEdits, setHasCustomEdits] = useState(false);
 
-  // Preserve Custom Utility Plan rates & windows across preset switches
-  const [customPlanRates, setCustomPlanRates] = useState<ActiveRates>(() => {
+  // Preserve Custom Utility Plan rates, split state & windows across preset switches
+  const [customPlanRates, setCustomPlanRates] = useState<TierRateNumbers>(() => {
+    const customDefault = getPresetById('custom').winter;
+    return {
+      peak: customDefault.peak,
+      offPeak: customDefault.offPeak,
+      superOffPeak: customDefault.superOffPeak,
+    };
+  });
+  const [customSplitEnabled, setCustomSplitEnabled] = useState<boolean>(false);
+  const [customDeliveryRates, setCustomDeliveryRates] = useState<TierRateNumbers>(() =>
+    zeroDeliveryFor(getPresetById('custom').winter),
+  );
+  const [customSupplyRates, setCustomSupplyRates] = useState<TierRateNumbers>(() => {
     const customDefault = getPresetById('custom').winter;
     return {
       peak: customDefault.peak,
@@ -69,6 +106,9 @@ export default function App() {
   const syncRatesFromPreset = (presetId: string, nextSeason: Season) => {
     const preset = getPresetById(presetId);
     if (preset.isCustom) {
+      setIsSplitMode(customSplitEnabled);
+      setDeliveryRates({ ...customDeliveryRates });
+      setSupplyRates({ ...customSupplyRates });
       setActiveRates({
         peak: customPlanRates.peak,
         offPeak: customPlanRates.offPeak,
@@ -77,12 +117,26 @@ export default function App() {
       setHasCustomEdits(false);
       return;
     }
+
     const seasonal = preset[nextSeason];
-    setActiveRates({
-      peak: seasonal.peak,
-      offPeak: seasonal.offPeak,
-      superOffPeak: seasonal.superOffPeak,
-    });
+    if (preset.supportsDeliverySupplySplit && seasonal.deliveryRates && seasonal.supplyRates) {
+      const nextDelivery = { ...seasonal.deliveryRates };
+      const nextSupply = { ...seasonal.supplyRates };
+      setIsSplitMode(true);
+      setDeliveryRates(nextDelivery);
+      setSupplyRates(nextSupply);
+      setActiveRates(sumDeliveryAndSupplyRates(nextDelivery, nextSupply));
+    } else {
+      const nextTotal: TierRateNumbers = {
+        peak: seasonal.peak,
+        offPeak: seasonal.offPeak,
+        superOffPeak: seasonal.superOffPeak,
+      };
+      setIsSplitMode(false);
+      setDeliveryRates(zeroDeliveryFor(nextTotal));
+      setSupplyRates(nextTotal);
+      setActiveRates(nextTotal);
+    }
     setHasCustomEdits(false);
   };
 
@@ -96,17 +150,130 @@ export default function App() {
     syncRatesFromPreset(selectedPresetId, nextSeason);
   };
 
-  const handleRateChange = (tier: RateTier, value: number | null) => {
-    setActiveRates((prev) => {
-      const next = {
-        ...prev,
-        [tier]: value,
-      };
-      if (selectedPreset.isCustom) {
-        setCustomPlanRates(next);
+  const handleToggleSplitMode = () => {
+    const nextSplit = !isSplitMode;
+    setIsSplitMode(nextSplit);
+
+    if (selectedPreset.isCustom) {
+      setCustomSplitEnabled(nextSplit);
+    }
+
+    if (nextSplit) {
+      const seasonal = selectedPreset[season];
+      if (
+        !selectedPreset.isCustom &&
+        !hasCustomEdits &&
+        seasonal.deliveryRates &&
+        seasonal.supplyRates
+      ) {
+        const nextDelivery = { ...seasonal.deliveryRates };
+        const nextSupply = { ...seasonal.supplyRates };
+        setDeliveryRates(nextDelivery);
+        setSupplyRates(nextSupply);
+        setActiveRates(sumDeliveryAndSupplyRates(nextDelivery, nextSupply));
+      } else {
+        const currentTotal: TierRateNumbers = {
+          peak: activeRates.peak,
+          offPeak: activeRates.offPeak,
+          superOffPeak: activeRates.superOffPeak,
+        };
+        const currentSum = sumDeliveryAndSupplyRates(deliveryRates, supplyRates);
+        const alreadyMatches =
+          Math.abs(currentSum.peak - currentTotal.peak) < 1e-6 &&
+          Math.abs(currentSum.offPeak - currentTotal.offPeak) < 1e-6 &&
+          currentSum.superOffPeak === currentTotal.superOffPeak;
+
+        if (!alreadyMatches) {
+          const nextDelivery = zeroDeliveryFor(currentTotal);
+          const nextSupply = { ...currentTotal };
+          setDeliveryRates(nextDelivery);
+          setSupplyRates(nextSupply);
+          if (selectedPreset.isCustom) {
+            setCustomDeliveryRates(nextDelivery);
+            setCustomSupplyRates(nextSupply);
+          }
+        }
       }
-      return next;
-    });
+    }
+  };
+
+  const handleRateChange = (tier: RateTier, value: number | null) => {
+    const nextTotal: TierRateNumbers = {
+      peak: tier === 'peak' ? (value ?? 0) : activeRates.peak,
+      offPeak: tier === 'offPeak' ? (value ?? 0) : activeRates.offPeak,
+      superOffPeak: tier === 'superOffPeak' ? value : activeRates.superOffPeak,
+    };
+
+    const nextDelivery: TierRateNumbers = {
+      ...deliveryRates,
+      superOffPeak:
+        tier === 'superOffPeak'
+          ? value === null
+            ? null
+            : (deliveryRates.superOffPeak ?? 0)
+          : deliveryRates.superOffPeak,
+    };
+    const nextSupply: TierRateNumbers = {
+      peak: tier === 'peak' ? Math.max(0, (value ?? 0) - nextDelivery.peak) : supplyRates.peak,
+      offPeak:
+        tier === 'offPeak'
+          ? Math.max(0, (value ?? 0) - nextDelivery.offPeak)
+          : supplyRates.offPeak,
+      superOffPeak:
+        tier === 'superOffPeak'
+          ? value === null
+            ? null
+            : Math.max(0, value - (nextDelivery.superOffPeak ?? 0))
+          : supplyRates.superOffPeak,
+    };
+
+    setActiveRates(nextTotal);
+    setDeliveryRates(nextDelivery);
+    setSupplyRates(nextSupply);
+
+    if (selectedPreset.isCustom) {
+      setCustomPlanRates(nextTotal);
+      setCustomDeliveryRates(nextDelivery);
+      setCustomSupplyRates(nextSupply);
+    }
+    setHasCustomEdits(true);
+  };
+
+  const handleSplitRateChange = (
+    component: 'delivery' | 'supply',
+    tier: RateTier,
+    value: number | null,
+  ) => {
+    let nextDelivery: TierRateNumbers = { ...deliveryRates };
+    let nextSupply: TierRateNumbers = { ...supplyRates };
+
+    if (tier === 'superOffPeak') {
+      if (value === null) {
+        nextDelivery.superOffPeak = null;
+        nextSupply.superOffPeak = null;
+      } else if (component === 'delivery') {
+        nextDelivery.superOffPeak = value;
+        if (nextSupply.superOffPeak === null) nextSupply.superOffPeak = 0;
+      } else {
+        nextSupply.superOffPeak = value;
+        if (nextDelivery.superOffPeak === null) nextDelivery.superOffPeak = 0;
+      }
+    } else if (component === 'delivery') {
+      nextDelivery = { ...nextDelivery, [tier]: value ?? 0 };
+    } else {
+      nextSupply = { ...nextSupply, [tier]: value ?? 0 };
+    }
+
+    const nextTotal = sumDeliveryAndSupplyRates(nextDelivery, nextSupply);
+    setDeliveryRates(nextDelivery);
+    setSupplyRates(nextSupply);
+    setActiveRates(nextTotal);
+
+    if (selectedPreset.isCustom) {
+      setCustomDeliveryRates(nextDelivery);
+      setCustomSupplyRates(nextSupply);
+      setCustomPlanRates(nextTotal);
+    }
     setHasCustomEdits(true);
   };
 
@@ -145,10 +312,10 @@ export default function App() {
     () => getSeasonLabel(selectedPreset, season),
     [selectedPreset, season],
   );
-  const blendedAnnualLabel =
-    selectedPreset.winterLabel && !selectedPreset.winterLabel.startsWith('Winter')
-      ? 'Blended Low + High Season'
-      : 'Blended Winter + Summer';
+  const blendedAnnualLabel = useMemo(
+    () => getBlendedAnnualLabel(selectedPreset),
+    [selectedPreset],
+  );
 
   const effectiveActiveRates = useMemo<ActiveRates>(
     () => ({
@@ -200,6 +367,14 @@ export default function App() {
     setAppliances((prev) => shiftAllEnabledToCheapest(prev, effectiveActiveRates));
   };
 
+  const handleSelectEvOnly = () => {
+    setAppliances((prev) => selectEvOnlyAppliances(prev));
+  };
+
+  const handleToggleAllAppliances = () => {
+    setAppliances((prev) => toggleAllAppliances(prev));
+  };
+
   return (
     <div id="top" className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <Header />
@@ -221,6 +396,9 @@ export default function App() {
           selectedPreset={selectedPreset}
           season={season}
           activeRates={activeRates}
+          isSplitMode={isSplitMode}
+          deliveryRates={deliveryRates}
+          supplyRates={supplyRates}
           peakHours={peakHours}
           superOffPeakHours={superOffPeakHours}
           customPeakStart={customPeakStart}
@@ -230,7 +408,9 @@ export default function App() {
           hasCustomEdits={hasCustomEdits}
           onSelectPreset={handleSelectPreset}
           onChangeSeason={handleChangeSeason}
+          onToggleSplitMode={handleToggleSplitMode}
           onRateChange={handleRateChange}
+          onSplitRateChange={handleSplitRateChange}
           onCustomPeakWindowChange={(start, end) => {
             setCustomPeakStart(start);
             setCustomPeakEnd(end);
@@ -257,6 +437,8 @@ export default function App() {
               onRemoveAppliance={handleRemoveAppliance}
               onAddCustomAppliance={handleAddCustomAppliance}
               onShiftAllToCheapest={handleShiftAllToCheapest}
+              onSelectEvOnly={handleSelectEvOnly}
+              onToggleAllAppliances={handleToggleAllAppliances}
             />
           </div>
 
@@ -290,3 +472,4 @@ export default function App() {
     </div>
   );
 }
+

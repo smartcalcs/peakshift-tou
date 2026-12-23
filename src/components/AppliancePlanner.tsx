@@ -25,6 +25,8 @@ interface AppliancePlannerProps {
   onRemoveAppliance: (id: string) => void;
   onAddCustomAppliance: (item: ApplianceItem) => void;
   onShiftAllToCheapest: () => void;
+  onSelectEvOnly: () => void;
+  onToggleAllAppliances: () => void;
 }
 
 const INITIAL_FORM: CustomApplianceInput = {
@@ -43,6 +45,8 @@ export function AppliancePlanner({
   onRemoveAppliance,
   onAddCustomAppliance,
   onShiftAllToCheapest,
+  onSelectEvOnly,
+  onToggleAllAppliances,
 }: AppliancePlannerProps) {
   const [showAddForm, setShowAddForm] = useState(false);
   const [formInput, setFormInput] = useState<CustomApplianceInput>(INITIAL_FORM);
@@ -51,6 +55,10 @@ export function AppliancePlanner({
   const superAvailable = hasSuperOffPeakTier(activeRates);
   const cheapestTier = getCheapestTier(activeRates);
   const enabledCount = appliances.filter((a) => a.enabled).length;
+  const allEnabled = appliances.length > 0 && enabledCount === appliances.length;
+  const isEvOnlyActive =
+    enabledCount === 1 &&
+    appliances.some((a) => a.id === 'ev-charger-l2' && a.enabled);
 
   const allAlreadyCheapest =
     enabledCount > 0 &&
@@ -93,7 +101,7 @@ export function AppliancePlanner({
     >
       {/* Planner Header & Primary Actions */}
       <div className="p-4 sm:p-6 border-b border-slate-200 flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 id="planner-heading" className="text-lg font-bold text-slate-900">
               Appliance Shift Planner
@@ -102,18 +110,39 @@ export function AppliancePlanner({
               {enabledCount} of {appliances.length} appliances enabled · Toggle items and adjust usage below
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setShowAddForm((prev) => !prev);
-              setFormErrors({});
-            }}
-            aria-expanded={showAddForm}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 text-sm font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            Add Custom Appliance
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onSelectEvOnly}
+              aria-pressed={isEvOnlyActive}
+              className={`inline-flex items-center justify-center min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
+                isEvOnlyActive
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  : 'text-slate-700 bg-white hover:bg-slate-100 border-slate-200'
+              }`}
+            >
+              EV Only
+            </button>
+            <button
+              type="button"
+              onClick={onToggleAllAppliances}
+              className="inline-flex items-center justify-center min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {allEnabled ? 'Disable All' : 'Enable All'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddForm((prev) => !prev);
+                setFormErrors({});
+              }}
+              aria-expanded={showAddForm}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              Add Custom Appliance
+            </button>
+          </div>
         </div>
 
         {/* Prominent 1-Click Shift All CTA */}

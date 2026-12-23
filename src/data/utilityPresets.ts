@@ -4,6 +4,20 @@ export type RateTier = 'peak' | 'offPeak' | 'superOffPeak';
 
 export type WeekendPeakBehavior = 'offPeak' | 'superOffPeak' | 'dailyPeak';
 
+export interface TierRateNumbers {
+  peak: number;
+  offPeak: number;
+  superOffPeak: number | null;
+}
+
+export interface HourlyTooltipOverride {
+  label: string;
+  /** Exact total $/kWh for this hour (when preset rates have not been manually overridden) */
+  rate?: number;
+  /** Optional breakdown detail, e.g. "Supply 4.656¢ + Delivery 4.475¢" */
+  detail?: string;
+}
+
 export interface TierLabels {
   peak: string;
   offPeak: string;
@@ -30,10 +44,16 @@ export interface SeasonalRates {
   peak: number;
   offPeak: number;
   superOffPeak: number | null;
+  /** Optional split Supply component per tier ($/kWh) */
+  supplyRates?: TierRateNumbers;
+  /** Optional split Delivery component per tier ($/kWh) */
+  deliveryRates?: TierRateNumbers;
   /** 24-hour clock hours (0-23) that belong to Peak period on weekdays/active days */
   peakHours: number[];
   /** 24-hour clock hours (0-23) that belong to Super Off-Peak period */
   superOffPeakHours: number[];
+  /** Optional 24-entry array (indexed 0–23) for exact per-hour timeline tooltip names/rates */
+  hourlyTooltipOverrides?: Array<HourlyTooltipOverride | string | null>;
   peakWindowLabel: string;
   offPeakWindowLabel?: string;
   superOffPeakWindowLabel?: string;
@@ -55,6 +75,8 @@ export interface UtilityPreset {
   summerLabel?: string;
   /** Optional custom display names for Peak, Off-Peak, and Super Off-Peak tiers */
   tierLabels?: Partial<TierLabels>;
+  /** Whether this preset displays Delivery + Supply inputs by default */
+  supportsDeliverySupplySplit?: boolean;
   /** How weekend runs (runsPerWeek > 5) are priced when an appliance runs during weekday peak tiers */
   weekendPeakBehavior?: WeekendPeakBehavior;
   /** @deprecated Prefer weekendPeakBehavior; kept optional for compatibility */
@@ -62,6 +84,66 @@ export interface UtilityPreset {
   isCustom?: boolean;
   winter: SeasonalRates;
   summer: SeasonalRates;
+}
+
+const COMED_PEAK_HOURS = [13, 14, 15, 16, 17, 18]; // 1 PM–7 PM (6 hrs)
+const COMED_SUPER_OFF_PEAK_HOURS = [21, 22, 23, 0, 1, 2, 3, 4, 5]; // 9 PM–6 AM (9 hrs)
+
+const COMED_DTOD_DELIVERY: TierRateNumbers = {
+  peak: 0.119,
+  offPeak: 0.044,
+  superOffPeak: 0.033,
+};
+
+function buildComEdHourlyTooltips(params: {
+  supplyPeakCents: number;
+  supplyMorningCents: number;
+  supplyEveningCents: number;
+  supplyOvernightCents: number;
+  supplyTag?: string;
+}): HourlyTooltipOverride[] {
+  const {
+    supplyPeakCents,
+    supplyMorningCents,
+    supplyEveningCents,
+    supplyOvernightCents,
+    supplyTag = 'Supply',
+  } = params;
+  const delPeak = 11.852;
+  const delMorning = 4.475;
+  const delEvening = 4.185;
+  const delOvernight = 3.345;
+
+  const fmtCents = (c: number) => `${Number(c.toFixed(3))}¢`;
+
+  return Array.from({ length: 24 }, (_, hour) => {
+    if (hour >= 13 && hour <= 18) {
+      return {
+        label: 'Mid-Day Peak',
+        rate: (supplyPeakCents + delPeak) / 100,
+        detail: `${supplyTag} ${fmtCents(supplyPeakCents)} + Delivery ${fmtCents(delPeak)}`,
+      };
+    }
+    if (hour >= 6 && hour <= 12) {
+      return {
+        label: 'Morning (Off-Peak)',
+        rate: (supplyMorningCents + delMorning) / 100,
+        detail: `${supplyTag} ${fmtCents(supplyMorningCents)} + Delivery ${fmtCents(delMorning)}`,
+      };
+    }
+    if (hour === 19 || hour === 20) {
+      return {
+        label: 'Evening (Off-Peak)',
+        rate: (supplyEveningCents + delEvening) / 100,
+        detail: `${supplyTag} ${fmtCents(supplyEveningCents)} + Delivery ${fmtCents(delEvening)}`,
+      };
+    }
+    return {
+      label: 'Overnight (Super Off-Peak)',
+      rate: (supplyOvernightCents + delOvernight) / 100,
+      detail: `${supplyTag} ${fmtCents(supplyOvernightCents)} + Delivery ${fmtCents(delOvernight)}`,
+    };
+  });
 }
 
 export const UTILITY_PRESETS: UtilityPreset[] = [
@@ -119,6 +201,190 @@ export const UTILITY_PRESETS: UtilityPreset[] = [
       superOffPeakHours: [],
       peakWindowLabel: '5–8 PM (M–F)',
       seasonMonthsLabel: 'Apr–Sep',
+    },
+  },
+  {
+    id: 'comed-tod',
+    name: 'ComEd (Chicago, IL) — Time-of-Day Pricing (TOD Supply + DTOD Delivery)',
+    shortName: 'ComEd TOD + DTOD',
+    state: 'IL',
+    scheduleCode: 'Rate BEST + DTOD',
+    notes: '4 daily windows 365 days/yr: 1–7 PM Peak, 6 AM–1 PM Morning, 7–9 PM Evening, 9 PM–6 AM Overnight.',
+    rateNote:
+      'Base Supply + Delivery only for Single-Family (Non-Electric Heat); excludes ~$0.025/kWh per-kWh fees/taxes (partially offset by a ~$0.008/kWh credit through May 31, 2027) and ~$19.37/mo fixed customer + metering charges. Morning (6 AM–1 PM) & Evening (7–9 PM) are hour-weighted in the Off-Peak box; hover the timeline for exact rates. Delivery resets Jan 2027; optional $2/mo EV credit available.',
+    winterLabel: 'Non-Summer (Oct–May)',
+    summerLabel: 'Summer (Jun–Sep)',
+    supportsDeliverySupplySplit: true,
+    weekendPeakBehavior: 'dailyPeak',
+    winter: {
+      peak: 0.266,
+      offPeak: 0.094,
+      superOffPeak: 0.067,
+      deliveryRates: { ...COMED_DTOD_DELIVERY },
+      supplyRates: {
+        peak: 0.147,
+        offPeak: 0.05,
+        superOffPeak: 0.034,
+      },
+      peakHours: COMED_PEAK_HOURS,
+      superOffPeakHours: COMED_SUPER_OFF_PEAK_HOURS,
+      hourlyTooltipOverrides: buildComEdHourlyTooltips({
+        supplyPeakCents: 14.7,
+        supplyMorningCents: 4.656,
+        supplyEveningCents: 6.009,
+        supplyOvernightCents: 3.394,
+      }),
+      peakWindowLabel: '1–7 PM Daily',
+      offPeakWindowLabel: '6 AM–1 PM, 7–9 PM',
+      superOffPeakWindowLabel: '9 PM–6 AM Daily',
+      seasonMonthsLabel: 'Oct–May',
+    },
+    summer: {
+      peak: 0.285,
+      offPeak: 0.086,
+      superOffPeak: 0.061,
+      deliveryRates: { ...COMED_DTOD_DELIVERY },
+      supplyRates: {
+        peak: 0.166,
+        offPeak: 0.042,
+        superOffPeak: 0.028,
+      },
+      peakHours: COMED_PEAK_HOURS,
+      superOffPeakHours: COMED_SUPER_OFF_PEAK_HOURS,
+      hourlyTooltipOverrides: buildComEdHourlyTooltips({
+        supplyPeakCents: 16.594,
+        supplyMorningCents: 3.778,
+        supplyEveningCents: 5.793,
+        supplyOvernightCents: 2.829,
+      }),
+      peakWindowLabel: '1–7 PM Daily',
+      offPeakWindowLabel: '6 AM–1 PM, 7–9 PM',
+      superOffPeakWindowLabel: '9 PM–6 AM Daily',
+      seasonMonthsLabel: 'Jun–Sep',
+    },
+  },
+  {
+    id: 'comed-hourly-dtod',
+    name: 'ComEd (Chicago, IL) — Delivery TOD + Hourly Pricing (Est. Avg)',
+    shortName: 'ComEd Hourly + DTOD',
+    state: 'IL',
+    scheduleCode: 'Hourly + DTOD',
+    notes: '4 daily windows 365 days/yr: 1–7 PM Peak, 6 AM–1 PM Morning, 7–9 PM Evening, 9 PM–6 AM Overnight.',
+    rateNote:
+      'Uses Oct 2025–Sep 2026 average hourly supply prices — edit to match your typical overnight/daytime average. Hourly Pricing adds a monthly capacity charge (~$10.10/kW-mo) and can spike sharply (topped $1/kWh in 12 hours over that year). To model Hourly + Flat Delivery, set all 3 Delivery boxes to $0.063. Excludes ~$19.37/mo fixed charges and per-kWh riders/taxes. Delivery resets Jan 2027.',
+    winterLabel: 'Non-Summer (Oct–May)',
+    summerLabel: 'Summer (Jun–Sep)',
+    supportsDeliverySupplySplit: true,
+    weekendPeakBehavior: 'dailyPeak',
+    winter: {
+      peak: 0.178,
+      offPeak: 0.086,
+      superOffPeak: 0.06,
+      deliveryRates: { ...COMED_DTOD_DELIVERY },
+      supplyRates: {
+        peak: 0.059,
+        offPeak: 0.042,
+        superOffPeak: 0.027,
+      },
+      peakHours: COMED_PEAK_HOURS,
+      superOffPeakHours: COMED_SUPER_OFF_PEAK_HOURS,
+      hourlyTooltipOverrides: buildComEdHourlyTooltips({
+        supplyPeakCents: 5.9,
+        supplyMorningCents: 3.7,
+        supplyEveningCents: 5.9,
+        supplyOvernightCents: 2.7,
+        supplyTag: 'Avg Hourly Supply',
+      }),
+      peakWindowLabel: '1–7 PM Daily',
+      offPeakWindowLabel: '6 AM–1 PM, 7–9 PM',
+      superOffPeakWindowLabel: '9 PM–6 AM Daily',
+      seasonMonthsLabel: 'Oct–May',
+    },
+    summer: {
+      peak: 0.178,
+      offPeak: 0.086,
+      superOffPeak: 0.06,
+      deliveryRates: { ...COMED_DTOD_DELIVERY },
+      supplyRates: {
+        peak: 0.059,
+        offPeak: 0.042,
+        superOffPeak: 0.027,
+      },
+      peakHours: COMED_PEAK_HOURS,
+      superOffPeakHours: COMED_SUPER_OFF_PEAK_HOURS,
+      hourlyTooltipOverrides: buildComEdHourlyTooltips({
+        supplyPeakCents: 5.9,
+        supplyMorningCents: 3.7,
+        supplyEveningCents: 5.9,
+        supplyOvernightCents: 2.7,
+        supplyTag: 'Avg Hourly Supply',
+      }),
+      peakWindowLabel: '1–7 PM Daily',
+      offPeakWindowLabel: '6 AM–1 PM, 7–9 PM',
+      superOffPeakWindowLabel: '9 PM–6 AM Daily',
+      seasonMonthsLabel: 'Jun–Sep',
+    },
+  },
+  {
+    id: 'comed-fixed-dtod',
+    name: 'ComEd (Chicago, IL) — Fixed Supply + Delivery TOD',
+    shortName: 'ComEd Fixed + DTOD',
+    state: 'IL',
+    scheduleCode: 'Fixed PTC + DTOD',
+    notes: 'Flat Price to Compare supply + 4 daily DTOD delivery windows 365 days/yr.',
+    rateNote:
+      'Base Price to Compare supply + DTOD delivery for Single-Family (Non-Electric Heat). Multi-family and electric-heat homes pay lower delivery rates (editable). Excludes ~$19.37/mo fixed charges and per-kWh riders/taxes. Delivery resets Jan 2027.',
+    winterLabel: 'Non-Summer (Oct–May)',
+    summerLabel: 'Summer (Jun–Sep)',
+    supportsDeliverySupplySplit: true,
+    weekendPeakBehavior: 'dailyPeak',
+    winter: {
+      peak: 0.22,
+      offPeak: 0.145,
+      superOffPeak: 0.134,
+      deliveryRates: { ...COMED_DTOD_DELIVERY },
+      supplyRates: {
+        peak: 0.101,
+        offPeak: 0.101,
+        superOffPeak: 0.101,
+      },
+      peakHours: COMED_PEAK_HOURS,
+      superOffPeakHours: COMED_SUPER_OFF_PEAK_HOURS,
+      hourlyTooltipOverrides: buildComEdHourlyTooltips({
+        supplyPeakCents: 10.103,
+        supplyMorningCents: 10.103,
+        supplyEveningCents: 10.103,
+        supplyOvernightCents: 10.103,
+        supplyTag: 'Fixed Supply',
+      }),
+      peakWindowLabel: '1–7 PM Daily',
+      offPeakWindowLabel: '6 AM–1 PM, 7–9 PM',
+      superOffPeakWindowLabel: '9 PM–6 AM Daily',
+      seasonMonthsLabel: 'Oct–May',
+    },
+    summer: {
+      peak: 0.223,
+      offPeak: 0.148,
+      superOffPeak: 0.137,
+      deliveryRates: { ...COMED_DTOD_DELIVERY },
+      supplyRates: {
+        peak: 0.104,
+        offPeak: 0.104,
+        superOffPeak: 0.104,
+      },
+      peakHours: COMED_PEAK_HOURS,
+      superOffPeakHours: COMED_SUPER_OFF_PEAK_HOURS,
+      hourlyTooltipOverrides: buildComEdHourlyTooltips({
+        supplyPeakCents: 10.399,
+        supplyMorningCents: 10.399,
+        supplyEveningCents: 10.399,
+        supplyOvernightCents: 10.399,
+        supplyTag: 'Fixed Supply',
+      }),
+      peakWindowLabel: '1–7 PM Daily',
+      offPeakWindowLabel: '6 AM–1 PM, 7–9 PM',
+      superOffPeakWindowLabel: '9 PM–6 AM Daily',
+      seasonMonthsLabel: 'Jun–Sep',
     },
   },
   {
@@ -329,6 +595,18 @@ export function getSeasonLabel(preset: UtilityPreset, season: Season): string {
     : 'Summer (Apr–Sep)';
 }
 
+export function getBlendedAnnualLabel(preset: UtilityPreset): string {
+  if (!preset.winterLabel && !preset.summerLabel) {
+    return 'Blended Winter + Summer';
+  }
+  const winterName = (preset.winterLabel ?? 'Winter').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const summerName = (preset.summerLabel ?? 'Summer').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (winterName === 'Low Season' && summerName === 'High Season') {
+    return 'Blended Low + High Season';
+  }
+  return `Blended ${winterName} + ${summerName}`;
+}
+
 export function getTierLabels(preset?: Pick<UtilityPreset, 'tierLabels'>): ResolvedTierLabels {
   const custom = preset?.tierLabels;
   const superLabel = custom?.superOffPeak ?? DEFAULT_TIER_LABELS.superOffPeak;
@@ -348,4 +626,5 @@ export function getWeekendPeakBehavior(
   if (preset.weekendPeakBehavior) return preset.weekendPeakBehavior;
   return preset.weekdaysOnlyPeak ? 'offPeak' : 'dailyPeak';
 }
+
 

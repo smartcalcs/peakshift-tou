@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_APPLIANCES } from '../data/appliances';
 import {
+  getBlendedAnnualLabel,
   getPresetById,
   getSeasonLabel,
   getTierLabels,
@@ -18,7 +19,10 @@ import {
   formatCurrency,
   getCheapestTier,
   getShortChartLabel,
+  selectEvOnlyAppliances,
   shiftAllEnabledToCheapest,
+  sumDeliveryAndSupplyRates,
+  toggleAllAppliances,
   validateCustomAppliance,
 } from './calculations';
 
@@ -257,6 +261,105 @@ test('SCE TOU-D-4-9PM preserves rates, uses Oct-May/Jun-Sep labels, dailyPeak we
   assert.equal(sceImpact7.includesWeekendOffPeak, false);
   const expectedAll7 = 10.5 * WEEKS_PER_MONTH * 7 * 0.5;
   assert.ok(Math.abs(sceImpact7.currentMonthlyCost - expectedAll7) < 1e-6);
+});
+
+test('ComEd Chicago presets configure Delivery + Supply splits, 4 daily windows, and exact Morning/Evening tooltips', () => {
+  const tod = getPresetById('comed-tod');
+  const hourly = getPresetById('comed-hourly-dtod');
+  const fixed = getPresetById('comed-fixed-dtod');
+
+  for (const preset of [tod, hourly, fixed]) {
+    assert.equal(preset.supportsDeliverySupplySplit, true);
+    assert.equal(getWeekendPeakBehavior(preset), 'dailyPeak');
+    assert.equal(getSeasonLabel(preset, 'winter'), 'Non-Summer (Oct–May)');
+    assert.equal(getSeasonLabel(preset, 'summer'), 'Summer (Jun–Sep)');
+    assert.equal(getBlendedAnnualLabel(preset), 'Blended Non-Summer + Summer');
+    assert.ok(preset.rateNote && preset.rateNote.length > 20);
+
+    for (const season of ['winter', 'summer'] as const) {
+      const s = preset[season];
+      assert.ok(s.deliveryRates && s.supplyRates);
+      const summed = sumDeliveryAndSupplyRates(s.deliveryRates, s.supplyRates);
+      assert.equal(summed.peak, s.peak);
+      assert.equal(summed.offPeak, s.offPeak);
+      assert.equal(summed.superOffPeak, s.superOffPeak);
+
+      const slots = build24HourSchedule(
+        s.peakHours,
+        s.superOffPeakHours,
+        s,
+        s.hourlyTooltipOverrides,
+        true,
+      );
+      assert.deepEqual(
+        slots.filter((sl) => sl.tier === 'peak').map((sl) => sl.hour),
+        [13, 14, 15, 16, 17, 18],
+      );
+      assert.deepEqual(
+        slots.filter((sl) => sl.tier === 'superOffPeak').map((sl) => sl.hour),
+        [0, 1, 2, 3, 4, 5, 21, 22, 23],
+      );
+      assert.deepEqual(
+        slots.filter((sl) => sl.tier === 'offPeak').map((sl) => sl.hour),
+        [6, 7, 8, 9, 10, 11, 12, 19, 20],
+      );
+      assert.equal(slots[8].customLabel, 'Morning (Off-Peak)');
+      assert.equal(slots[19].customLabel, 'Evening (Off-Peak)');
+      assert.equal(slots[15].customLabel, 'Mid-Day Peak');
+      assert.equal(slots[2].customLabel, 'Overnight (Super Off-Peak)');
+    }
+  }
+
+  // Exact Morning vs. Evening hover rates on ComEd TOD Non-Summer
+  const todWinterSlots = build24HourSchedule(
+    tod.winter.peakHours,
+    tod.winter.superOffPeakHours,
+    tod.winter,
+    tod.winter.hourlyTooltipOverrides,
+    true,
+  );
+  assert.ok(Math.abs(todWinterSlots[8].rate - (4.656 + 4.475) / 100) < 1e-6);
+  assert.ok(Math.abs(todWinterSlots[19].rate - (6.009 + 4.185) / 100) < 1e-6);
+
+  // When user edits rates (useExactOverrideRates = false), timeline keeps Morning/Evening label but uses edited total
+  const editedRates = { peak: 0.25, offPeak: 0.15, superOffPeak: 0.08 };
+  const editedSlots = build24HourSchedule(
+    tod.winter.peakHours,
+    tod.winter.superOffPeakHours,
+    editedRates,
+    tod.winter.hourlyTooltipOverrides,
+    false,
+  );
+  assert.equal(editedSlots[8].customLabel, 'Morning (Off-Peak)');
+  assert.equal(editedSlots[8].rate, 0.15);
+  assert.equal(editedSlots[8].customDetail, undefined);
+
+  // Verify ComEd Fixed + DTOD Summer total
+  assert.equal(fixed.summer.peak, 0.223);
+  assert.equal(fixed.summer.offPeak, 0.148);
+  assert.equal(fixed.summer.superOffPeak, 0.137);
+});
+
+test('selectEvOnlyAppliances and toggleAllAppliances update enabled states cleanly', () => {
+  const evOnly = selectEvOnlyAppliances(DEFAULT_APPLIANCES);
+  const enabledAfterEvOnly = evOnly.filter((a) => a.enabled);
+  assert.equal(enabledAfterEvOnly.length, 1);
+  assert.equal(enabledAfterEvOnly[0].id, 'ev-charger-l2');
+
+  // Toggle all from EV Only -> enables every appliance
+  const allOn = toggleAllAppliances(evOnly);
+  assert.equal(allOn.filter((a) => a.enabled).length, DEFAULT_APPLIANCES.length);
+
+  // Toggle all from all enabled -> disables every appliance
+  const allOff = toggleAllAppliances(allOn);
+  assert.equal(allOff.filter((a) => a.enabled).length, 0);
+
+  // Sum delivery + supply handles null superOffPeak cleanly
+  const twoTier = sumDeliveryAndSupplyRates(
+    { peak: 0.119, offPeak: 0.044, superOffPeak: null },
+    { peak: 0.147, offPeak: 0.05, superOffPeak: null },
+  );
+  assert.deepEqual(twoTier, { peak: 0.266, offPeak: 0.094, superOffPeak: null });
 });
 
 test('formatCurrency adds thousands separators and getShortChartLabel maps long names', () => {

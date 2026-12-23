@@ -1,9 +1,11 @@
 import type { ApplianceItem } from '../data/appliances';
 import {
   DEFAULT_TIER_LABELS,
+  type HourlyTooltipOverride,
   type RateTier,
   type ResolvedTierLabels,
   type Season,
+  type TierRateNumbers,
   type WeekendPeakBehavior,
 } from '../data/utilityPresets';
 
@@ -57,6 +59,8 @@ export interface HourSlot {
   rangeLabel: string;
   tier: RateTier;
   rate: number;
+  customLabel?: string;
+  customDetail?: string;
 }
 
 export interface CustomApplianceInput {
@@ -80,6 +84,26 @@ export interface CustomApplianceValidation {
 export function sanitizeRate(value: number): number {
   if (!Number.isFinite(value) || value < 0) return 0;
   return Math.min(value, 10);
+}
+
+export function roundRate(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 10000) / 10000;
+}
+
+export function sumDeliveryAndSupplyRates(
+  delivery: TierRateNumbers,
+  supply: TierRateNumbers,
+): TierRateNumbers {
+  const superOffPeak =
+    delivery.superOffPeak !== null && supply.superOffPeak !== null
+      ? roundRate(sanitizeRate(delivery.superOffPeak) + sanitizeRate(supply.superOffPeak))
+      : null;
+  return {
+    peak: roundRate(sanitizeRate(delivery.peak) + sanitizeRate(supply.peak)),
+    offPeak: roundRate(sanitizeRate(delivery.offPeak) + sanitizeRate(supply.offPeak)),
+    superOffPeak,
+  };
 }
 
 export function hasSuperOffPeakTier(rates: ActiveRates): boolean {
@@ -274,6 +298,22 @@ export function shiftAllEnabledToCheapest(
   );
 }
 
+export function selectEvOnlyAppliances(appliances: ApplianceItem[]): ApplianceItem[] {
+  return appliances.map((item) => ({
+    ...item,
+    enabled: item.id === 'ev-charger-l2',
+  }));
+}
+
+export function toggleAllAppliances(appliances: ApplianceItem[]): ApplianceItem[] {
+  const allEnabled = appliances.length > 0 && appliances.every((item) => item.enabled);
+  const nextEnabled = !allEnabled;
+  return appliances.map((item) => ({
+    ...item,
+    enabled: nextEnabled,
+  }));
+}
+
 export function formatHourShort(hour: number): string {
   const normalized = ((hour % 24) + 24) % 24;
   if (normalized === 0) return '12a';
@@ -305,6 +345,8 @@ export function build24HourSchedule(
   peakHours: number[],
   superOffPeakHours: number[],
   rates: ActiveRates,
+  hourlyTooltipOverrides?: Array<HourlyTooltipOverride | string | null>,
+  useExactOverrideRates = true,
 ): HourSlot[] {
   const peakSet = new Set(peakHours);
   const superSet = hasSuperOffPeakTier(rates) ? new Set(superOffPeakHours) : new Set<number>();
@@ -317,12 +359,31 @@ export function build24HourSchedule(
       tier = 'superOffPeak';
     }
 
+    const baseRate = getEffectiveRate(tier, rates);
+    const override = hourlyTooltipOverrides?.[hour];
+
+    let customLabel: string | undefined;
+    let customDetail: string | undefined;
+    let displayRate = baseRate;
+
+    if (typeof override === 'string') {
+      customLabel = override;
+    } else if (override && typeof override === 'object') {
+      customLabel = override.label;
+      if (useExactOverrideRates && typeof override.rate === 'number') {
+        displayRate = override.rate;
+        customDetail = override.detail;
+      }
+    }
+
     return {
       hour,
       shortLabel: formatHourShort(hour),
       rangeLabel: `${formatHourFull(hour)} – ${formatHourFull((hour + 1) % 24)}`,
       tier,
-      rate: getEffectiveRate(tier, rates),
+      rate: displayRate,
+      customLabel,
+      customDetail,
     };
   });
 }
