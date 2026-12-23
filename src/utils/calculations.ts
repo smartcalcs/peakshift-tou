@@ -246,6 +246,7 @@ export function calculatePortfolioSummary(
   appliances: ApplianceItem[],
   rates: ActiveRates,
   otherSeasonRates?: ActiveRates,
+  currentSeasonMonths = 6,
 ): PortfolioSummary {
   const enabled = appliances.filter((a) => a.enabled);
   const perAppliance = enabled.map((a) => calculateApplianceImpact(a, rates));
@@ -261,7 +262,11 @@ export function calculatePortfolioSummary(
       (sum, item) => sum + calculateApplianceImpact(item, otherSeasonRates).monthlySavings,
       0,
     );
-    annualSavings = 6 * monthlySavings + 6 * otherSeasonMonthlySavings;
+    const activeMonths = Number.isFinite(currentSeasonMonths)
+      ? Math.max(0, Math.min(12, currentSeasonMonths))
+      : 6;
+    const otherMonths = 12 - activeMonths;
+    annualSavings = activeMonths * monthlySavings + otherMonths * otherSeasonMonthlySavings;
   }
 
   const billReductionPercent =
@@ -347,13 +352,19 @@ export function build24HourSchedule(
   rates: ActiveRates,
   hourlyTooltipOverrides?: Array<HourlyTooltipOverride | string | null>,
   useExactOverrideRates = true,
+  explicitSchedule?: RateTier[],
 ): HourSlot[] {
   const peakSet = new Set(peakHours);
-  const superSet = hasSuperOffPeakTier(rates) ? new Set(superOffPeakHours) : new Set<number>();
+  const superAvailable = hasSuperOffPeakTier(rates);
+  const superSet = superAvailable ? new Set(superOffPeakHours) : new Set<number>();
+  const hasExplicit = Array.isArray(explicitSchedule) && explicitSchedule.length === 24;
 
   return Array.from({ length: 24 }, (_, hour) => {
     let tier: RateTier = 'offPeak';
-    if (peakSet.has(hour)) {
+    if (hasExplicit) {
+      const scheduledTier = explicitSchedule[hour];
+      tier = scheduledTier === 'superOffPeak' && !superAvailable ? 'offPeak' : scheduledTier;
+    } else if (peakSet.has(hour)) {
       tier = 'peak';
     } else if (superSet.has(hour)) {
       tier = 'superOffPeak';
@@ -458,6 +469,15 @@ export function getShortChartLabel(name: string, maxLen = 14): string {
 export function formatRate(rate: number): string {
   const safe = Number.isFinite(rate) ? rate : 0;
   return `$${safe.toFixed(3)}/kWh`;
+}
+
+export function formatRateInput(rate: number): string {
+  const safe = Number.isFinite(rate) ? rate : 0;
+  const rounded4 = Math.round(safe * 10000) / 10000;
+  const str = String(rounded4);
+  const dotIndex = str.indexOf('.');
+  const decimals = dotIndex === -1 ? 0 : str.length - dotIndex - 1;
+  return decimals > 3 ? rounded4.toFixed(4) : rounded4.toFixed(3);
 }
 
 export function getTierDisplayName(

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RotateCcw, Split } from 'lucide-react';
 import {
-  UTILITY_PRESETS,
+  getGroupedUtilityPresets,
   getSeasonLabel,
   getTierLabels,
   type RateTier,
@@ -13,6 +13,7 @@ import {
   build24HourSchedule,
   formatHourFull,
   formatRate,
+  formatRateInput,
   getTierDisplayName,
   hasSuperOffPeakTier,
   type ActiveRates,
@@ -51,6 +52,52 @@ const HOURS_OPTIONS = Array.from({ length: 24 }, (_, h) => ({
   label: formatHourFull(h),
 }));
 
+interface RateNumberInputProps {
+  id: string;
+  ariaLabel?: string;
+  value: number;
+  onChangeRaw: (raw: string) => void;
+  className: string;
+}
+
+function RateNumberInput({
+  id,
+  ariaLabel,
+  value,
+  onChangeRaw,
+  className,
+}: RateNumberInputProps) {
+  const [isFocused, setIsFocused] = useState(false);
+  const [draft, setDraft] = useState(() => formatRateInput(value));
+
+  const displayValue = isFocused ? draft : formatRateInput(value);
+
+  return (
+    <input
+      id={id}
+      type="number"
+      inputMode="decimal"
+      step="0.001"
+      min="0"
+      max="10"
+      aria-label={ariaLabel}
+      value={displayValue}
+      onFocus={() => {
+        setDraft(formatRateInput(value));
+        setIsFocused(true);
+      }}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onChangeRaw(e.target.value);
+      }}
+      onBlur={() => {
+        setIsFocused(false);
+      }}
+      className={className}
+    />
+  );
+}
+
 export function UtilityRatePanel({
   selectedPreset,
   season,
@@ -82,12 +129,18 @@ export function UtilityRatePanel({
   const tierLabels = getTierLabels(selectedPreset);
   const winterButtonLabel = getSeasonLabel(selectedPreset, 'winter');
   const summerButtonLabel = getSeasonLabel(selectedPreset, 'summer');
+  const seasonalSchedule = isCustom
+    ? undefined
+    : season === 'winter'
+      ? selectedPreset.winterSchedule
+      : selectedPreset.summerSchedule;
   const schedule = build24HourSchedule(
     peakHours,
     superOffPeakHours,
     activeRates,
     isCustom ? undefined : seasonMeta.hourlyTooltipOverrides,
     !hasCustomEdits,
+    seasonalSchedule,
   );
   const inspectedSlot = hoveredHour !== null ? schedule[hoveredHour] : null;
 
@@ -161,10 +214,14 @@ export function UtilityRatePanel({
             }}
             className="w-full min-h-[44px] px-3.5 py-2.5 text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-colors"
           >
-            {UTILITY_PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.name}
-              </option>
+            {getGroupedUtilityPresets().map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </div>
@@ -247,16 +304,11 @@ export function UtilityRatePanel({
                     >
                       $
                     </span>
-                    <input
+                    <RateNumberInput
                       id="rate-peak-delivery"
-                      type="number"
-                      inputMode="decimal"
-                      step="0.001"
-                      min="0"
-                      max="10"
-                      aria-label={`${tierLabels.peak} Delivery ($/kWh)`}
+                      ariaLabel={`${tierLabels.peak} Delivery ($/kWh)`}
                       value={deliveryRates.peak}
-                      onChange={(e) => handleNumericSplitInput('delivery', 'peak', e.target.value)}
+                      onChangeRaw={(raw) => handleNumericSplitInput('delivery', 'peak', raw)}
                       className="w-full min-h-[38px] pl-6 pr-2 py-1.5 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-white border border-rose-200/80 rounded-lg focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
                     />
                   </div>
@@ -275,16 +327,11 @@ export function UtilityRatePanel({
                     >
                       $
                     </span>
-                    <input
+                    <RateNumberInput
                       id="rate-peak-supply"
-                      type="number"
-                      inputMode="decimal"
-                      step="0.001"
-                      min="0"
-                      max="10"
-                      aria-label={`${tierLabels.peak} Supply ($/kWh)`}
+                      ariaLabel={`${tierLabels.peak} Supply ($/kWh)`}
                       value={supplyRates.peak}
-                      onChange={(e) => handleNumericSplitInput('supply', 'peak', e.target.value)}
+                      onChangeRaw={(raw) => handleNumericSplitInput('supply', 'peak', raw)}
                       className="w-full min-h-[38px] pl-6 pr-2 py-1.5 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-white border border-rose-200/80 rounded-lg focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
                     />
                   </div>
@@ -308,15 +355,10 @@ export function UtilityRatePanel({
               >
                 $
               </span>
-              <input
+              <RateNumberInput
                 id="rate-peak-input"
-                type="number"
-                inputMode="decimal"
-                step="0.001"
-                min="0"
-                max="10"
                 value={activeRates.peak}
-                onChange={(e) => handleNumericRateInput('peak', e.target.value)}
+                onChangeRaw={(raw) => handleNumericRateInput('peak', raw)}
                 className="w-full min-h-[44px] pl-7 pr-14 py-2 text-base font-mono font-semibold tabular-nums text-slate-900 bg-rose-50/40 border border-rose-200 rounded-xl focus:bg-white focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/20"
               />
               <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-500">
@@ -354,18 +396,11 @@ export function UtilityRatePanel({
                     >
                       $
                     </span>
-                    <input
+                    <RateNumberInput
                       id="rate-offpeak-delivery"
-                      type="number"
-                      inputMode="decimal"
-                      step="0.001"
-                      min="0"
-                      max="10"
-                      aria-label={`${tierLabels.offPeak} Delivery ($/kWh)`}
+                      ariaLabel={`${tierLabels.offPeak} Delivery ($/kWh)`}
                       value={deliveryRates.offPeak}
-                      onChange={(e) =>
-                        handleNumericSplitInput('delivery', 'offPeak', e.target.value)
-                      }
+                      onChangeRaw={(raw) => handleNumericSplitInput('delivery', 'offPeak', raw)}
                       className="w-full min-h-[38px] pl-6 pr-2 py-1.5 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-white border border-amber-200/80 rounded-lg focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                     />
                   </div>
@@ -384,16 +419,11 @@ export function UtilityRatePanel({
                     >
                       $
                     </span>
-                    <input
+                    <RateNumberInput
                       id="rate-offpeak-supply"
-                      type="number"
-                      inputMode="decimal"
-                      step="0.001"
-                      min="0"
-                      max="10"
-                      aria-label={`${tierLabels.offPeak} Supply ($/kWh)`}
+                      ariaLabel={`${tierLabels.offPeak} Supply ($/kWh)`}
                       value={supplyRates.offPeak}
-                      onChange={(e) => handleNumericSplitInput('supply', 'offPeak', e.target.value)}
+                      onChangeRaw={(raw) => handleNumericSplitInput('supply', 'offPeak', raw)}
                       className="w-full min-h-[38px] pl-6 pr-2 py-1.5 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-white border border-amber-200/80 rounded-lg focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                     />
                   </div>
@@ -417,15 +447,10 @@ export function UtilityRatePanel({
               >
                 $
               </span>
-              <input
+              <RateNumberInput
                 id="rate-offpeak-input"
-                type="number"
-                inputMode="decimal"
-                step="0.001"
-                min="0"
-                max="10"
                 value={activeRates.offPeak}
-                onChange={(e) => handleNumericRateInput('offPeak', e.target.value)}
+                onChangeRaw={(raw) => handleNumericRateInput('offPeak', raw)}
                 className="w-full min-h-[44px] pl-7 pr-14 py-2 text-base font-mono font-semibold tabular-nums text-slate-900 bg-amber-50/40 border border-amber-200 rounded-xl focus:bg-white focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
               />
               <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-500">
@@ -479,17 +504,12 @@ export function UtilityRatePanel({
                       >
                         $
                       </span>
-                      <input
+                      <RateNumberInput
                         id="rate-super-delivery"
-                        type="number"
-                        inputMode="decimal"
-                        step="0.001"
-                        min="0"
-                        max="10"
-                        aria-label={`${tierLabels.superOffPeak} Delivery ($/kWh)`}
+                        ariaLabel={`${tierLabels.superOffPeak} Delivery ($/kWh)`}
                         value={deliveryRates.superOffPeak ?? 0}
-                        onChange={(e) =>
-                          handleNumericSplitInput('delivery', 'superOffPeak', e.target.value)
+                        onChangeRaw={(raw) =>
+                          handleNumericSplitInput('delivery', 'superOffPeak', raw)
                         }
                         className="w-full min-h-[38px] pl-6 pr-2 py-1.5 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-white border border-emerald-200/80 rounded-lg focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                       />
@@ -509,17 +529,12 @@ export function UtilityRatePanel({
                       >
                         $
                       </span>
-                      <input
+                      <RateNumberInput
                         id="rate-super-supply"
-                        type="number"
-                        inputMode="decimal"
-                        step="0.001"
-                        min="0"
-                        max="10"
-                        aria-label={`${tierLabels.superOffPeak} Supply ($/kWh)`}
+                        ariaLabel={`${tierLabels.superOffPeak} Supply ($/kWh)`}
                         value={supplyRates.superOffPeak ?? 0}
-                        onChange={(e) =>
-                          handleNumericSplitInput('supply', 'superOffPeak', e.target.value)
+                        onChangeRaw={(raw) =>
+                          handleNumericSplitInput('supply', 'superOffPeak', raw)
                         }
                         className="w-full min-h-[38px] pl-6 pr-2 py-1.5 text-sm font-mono font-semibold tabular-nums text-slate-900 bg-white border border-emerald-200/80 rounded-lg focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                       />
@@ -544,15 +559,10 @@ export function UtilityRatePanel({
                 >
                   $
                 </span>
-                <input
+                <RateNumberInput
                   id="rate-super-input"
-                  type="number"
-                  inputMode="decimal"
-                  step="0.001"
-                  min="0"
-                  max="10"
                   value={activeRates.superOffPeak ?? 0}
-                  onChange={(e) => handleNumericRateInput('superOffPeak', e.target.value)}
+                  onChangeRaw={(raw) => handleNumericRateInput('superOffPeak', raw)}
                   className="w-full min-h-[44px] pl-7 pr-14 py-2 text-base font-mono font-semibold tabular-nums text-slate-900 bg-emerald-50/40 border border-emerald-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
                 <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-500">

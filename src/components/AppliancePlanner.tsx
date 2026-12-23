@@ -388,7 +388,7 @@ export function AppliancePlanner({
                       {impact.weekendDowngradeTier && (
                         <p className="text-[11px] text-slate-400 mt-0.5">
                           {impact.weekendDowngradeTier === 'superOffPeak'
-                            ? `Includes weekend ${tierLabels.superOffPeak} rate`
+                            ? `Includes weekend ${tierLabels.superOffPeak.replace(/\s*\(Same Rate\)\s*/i, '')} rate`
                             : `Includes weekend ${tierLabels.offPeak}`}
                         </p>
                       )}

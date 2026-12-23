@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_APPLIANCES } from '../data/appliances';
 import {
+  UTILITY_PRESETS,
   getBlendedAnnualLabel,
+  getGroupedUtilityPresets,
   getPresetById,
   getSeasonLabel,
   getTierLabels,
   getWeekendPeakBehavior,
+  getWinterMonths,
 } from '../data/utilityPresets';
 import {
   WEEKS_PER_MONTH,
@@ -17,6 +20,7 @@ import {
   calculatePortfolioSummary,
   expandHourRange,
   formatCurrency,
+  formatRateInput,
   getCheapestTier,
   getShortChartLabel,
   selectEvOnlyAppliances,
@@ -158,21 +162,28 @@ test('weekday-only Peak plans price 5 weekday runs at Peak and weekend runs at O
   assert.ok(Math.abs(pgeImpact7.currentMonthlyCost - expectedPge7) < 1e-6);
 });
 
-test('LADWP R-1B uses custom tier/season labels, exact Mon-Fri timeline, and weekend Base pricing', () => {
+test('LADWP R-1B uses updated 2026 Low/High Season rates, 8/4 blend, exact Mon-Fri timeline, and weekend Base pricing', () => {
   const ladwp = getPresetById('ladwp-r1b');
   const ac = DEFAULT_APPLIANCES.find((a) => a.id === 'central-ac')!; // 3500W, 3 hrs, 7x/wk
 
   assert.equal(ladwp.name, 'LADWP (Los Angeles, CA) — Schedule R-1B (Time-of-Use)');
   assert.equal(getWeekendPeakBehavior(ladwp), 'superOffPeak');
+  assert.equal(getWinterMonths(ladwp), 8);
   assert.equal(getSeasonLabel(ladwp, 'winter'), 'Low Season (Oct–May)');
   assert.equal(getSeasonLabel(ladwp, 'summer'), 'High Season (Jun–Sep)');
+  assert.equal(ladwp.winter.peak, 0.302);
+  assert.equal(ladwp.winter.offPeak, 0.302);
+  assert.equal(ladwp.winter.superOffPeak, 0.278);
+  assert.equal(ladwp.summer.peak, 0.351);
+  assert.equal(ladwp.summer.offPeak, 0.293);
+  assert.equal(ladwp.summer.superOffPeak, 0.265);
   assert.deepEqual(getTierLabels(ladwp), {
     peak: 'High Peak',
     offPeak: 'Low Peak',
     superOffPeak: 'Base',
     superOffPeakShort: 'Base',
   });
-  assert.ok(ladwp.rateNote?.includes('Oct–Dec 2026 R-1B rates'));
+  assert.ok(ladwp.rateNote?.includes('Pre-tax 2026 R-1B home-meter rates'));
 
   // Verify 24-hour schedule: 4h High Peak (1-5 PM), 6h Low Peak (10 AM-1 PM, 5-8 PM), 14h Base (8 PM-10 AM)
   const slots = build24HourSchedule(
@@ -188,58 +199,62 @@ test('LADWP R-1B uses custom tier/season labels, exact Mon-Fri timeline, and wee
   assert.deepEqual(lowPeakHours, [10, 11, 12, 17, 18, 19]);
   assert.deepEqual(baseHours, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 20, 21, 22, 23]);
 
-  // Weekend Base pricing when Current = High Peak, Target = Base, 7x/wk
-  const ladwpRates = { ...ladwp.winter, weekendPeakBehavior: getWeekendPeakBehavior(ladwp) };
+  // Weekend Base pricing when Current = High Peak, Target = Base, 7x/wk (High Season)
+  const ladwpHighRates = { ...ladwp.summer, weekendPeakBehavior: getWeekendPeakBehavior(ladwp) };
   const highToBase = calculateApplianceImpact(
     { ...ac, currentTier: 'peak', targetTier: 'superOffPeak', runsPerWeek: 7 },
-    ladwpRates,
+    ladwpHighRates,
   );
   assert.equal(highToBase.weekendDowngradeTier, 'superOffPeak');
-  const expectedHighCurrent = 10.5 * WEEKS_PER_MONTH * (5 * 0.302 + 2 * 0.278);
-  const expectedBaseTarget = 10.5 * WEEKS_PER_MONTH * (7 * 0.278);
+  const expectedHighCurrent = 10.5 * WEEKS_PER_MONTH * (5 * 0.351 + 2 * 0.265);
+  const expectedBaseTarget = 10.5 * WEEKS_PER_MONTH * (7 * 0.265);
   assert.ok(Math.abs(highToBase.currentMonthlyCost - expectedHighCurrent) < 1e-6);
   assert.ok(Math.abs(highToBase.optimizedMonthlyCost - expectedBaseTarget) < 1e-6);
   assert.ok(Math.abs(highToBase.monthlyKwhShifted - 10.5 * 5 * WEEKS_PER_MONTH) < 1e-6);
 
-  // Weekend Base pricing when Current = Low Peak, Target = Base, 7x/wk
+  // Weekend Base pricing when Current = Low Peak, Target = Base, 7x/wk (High Season)
   const lowToBase = calculateApplianceImpact(
     { ...ac, currentTier: 'offPeak', targetTier: 'superOffPeak', runsPerWeek: 7 },
-    ladwpRates,
+    ladwpHighRates,
   );
   assert.equal(lowToBase.weekendDowngradeTier, 'superOffPeak');
-  const expectedLowCurrent = 10.5 * WEEKS_PER_MONTH * (5 * 0.29 + 2 * 0.278);
+  const expectedLowCurrent = 10.5 * WEEKS_PER_MONTH * (5 * 0.293 + 2 * 0.265);
   assert.ok(Math.abs(lowToBase.currentMonthlyCost - expectedLowCurrent) < 1e-6);
-  assert.ok(Math.abs(lowToBase.monthlySavings - 10.5 * WEEKS_PER_MONTH * 5 * (0.29 - 0.278)) < 1e-6);
+  assert.ok(Math.abs(lowToBase.monthlySavings - 10.5 * WEEKS_PER_MONTH * 5 * (0.293 - 0.265)) < 1e-6);
 
   // Low Peak -> Low Peak at 7x/wk must have $0.00 savings (no phantom negative savings)
   const lowToLow = calculateApplianceImpact(
     { ...ac, currentTier: 'offPeak', targetTier: 'offPeak', runsPerWeek: 7 },
-    ladwpRates,
+    ladwpHighRates,
   );
   assert.equal(lowToLow.weekendDowngradeTier, 'superOffPeak');
   assert.ok(Math.abs(lowToLow.monthlySavings) < 1e-9);
 });
 
-test('SCE TOU-D-4-9PM preserves rates, uses Oct-May/Jun-Sep labels, dailyPeak weekends, and Winter solar window', () => {
+test('SCE TOU-D-4-9PM uses Oct 2026 bundled rates, 8/4 blend, dailyPeak weekends, and seasonal timelines', () => {
   const sce = getPresetById('sce-toud-49');
   const ac = DEFAULT_APPLIANCES.find((a) => a.id === 'central-ac')!;
 
   assert.equal(getWeekendPeakBehavior(sce), 'dailyPeak');
+  assert.equal(getWinterMonths(sce), 8);
   assert.equal(getSeasonLabel(sce, 'winter'), 'Winter (Oct–May)');
   assert.equal(getSeasonLabel(sce, 'summer'), 'Summer (Jun–Sep)');
   assert.equal(sce.winter.peak, 0.5);
   assert.equal(sce.winter.offPeak, 0.36);
   assert.equal(sce.winter.superOffPeak, 0.32);
   assert.equal(sce.summer.peak, 0.59);
-  assert.equal(sce.summer.offPeak, 0.34);
-  assert.equal(sce.summer.superOffPeak, null);
+  assert.equal(sce.summer.offPeak, 0.33);
+  assert.equal(sce.summer.superOffPeak, 0.33);
   assert.ok(sce.rateNote?.includes('baseline credit'));
 
-  // Winter timeline: 8 AM-4 PM Super Off-Peak, 4-9 PM Peak, 9 PM-8 AM Off-Peak
+  // Winter timeline: 8 AM-4 PM Super Off-Peak (green), 4-9 PM Peak (red), 9 PM-8 AM Off-Peak (amber)
   const winterSlots = build24HourSchedule(
     sce.winter.peakHours,
     sce.winter.superOffPeakHours,
     sce.winter,
+    sce.winter.hourlyTooltipOverrides,
+    true,
+    sce.winterSchedule,
   );
   assert.deepEqual(
     winterSlots.filter((s) => s.tier === 'superOffPeak').map((s) => s.hour),
@@ -254,6 +269,23 @@ test('SCE TOU-D-4-9PM preserves rates, uses Oct-May/Jun-Sep labels, dailyPeak we
     [0, 1, 2, 3, 4, 5, 6, 7, 21, 22, 23],
   );
 
+  // Summer timeline: 4-9 PM Peak (red), all other 19 hrs green (Off-Peak)
+  const summerSlots = build24HourSchedule(
+    sce.summer.peakHours,
+    sce.summer.superOffPeakHours,
+    sce.summer,
+    sce.summer.hourlyTooltipOverrides,
+    true,
+    sce.summerSchedule,
+  );
+  assert.deepEqual(
+    summerSlots.filter((s) => s.tier === 'peak').map((s) => s.hour),
+    [16, 17, 18, 19, 20],
+  );
+  assert.equal(summerSlots.filter((s) => s.tier === 'superOffPeak').length, 19);
+  assert.equal(summerSlots[10].customLabel, 'Off-Peak');
+  assert.equal(summerSlots[10].rate, 0.33);
+
   // No weekend downgrade on SCE daily 4-9 PM window
   const sceWinterRates = { ...sce.winter, weekendPeakBehavior: getWeekendPeakBehavior(sce) };
   const sceImpact7 = calculateApplianceImpact(ac, sceWinterRates);
@@ -261,6 +293,95 @@ test('SCE TOU-D-4-9PM preserves rates, uses Oct-May/Jun-Sep labels, dailyPeak we
   assert.equal(sceImpact7.includesWeekendOffPeak, false);
   const expectedAll7 = 10.5 * WEEKS_PER_MONTH * 7 * 0.5;
   assert.ok(Math.abs(sceImpact7.currentMonthlyCost - expectedAll7) < 1e-6);
+});
+
+test('Dropdown groups exactly 17 unique presets across Washington (2), California (11), Illinois (3), and Other (1)', () => {
+  assert.equal(UTILITY_PRESETS.length, 17);
+  const uniqueIds = new Set(UTILITY_PRESETS.map((p) => p.id));
+  const uniqueNames = new Set(UTILITY_PRESETS.map((p) => p.name));
+  assert.equal(uniqueIds.size, 17);
+  assert.equal(uniqueNames.size, 17);
+
+  const groups = getGroupedUtilityPresets();
+  assert.deepEqual(
+    groups.map((g) => [g.label, g.presets.length]),
+    [
+      ['Washington', 2],
+      ['California', 11],
+      ['Illinois', 3],
+      ['Other', 1],
+    ],
+  );
+});
+
+test('All 6 new California presets configure seasonal schedules, rates, split defaults, and winterMonths accurately', () => {
+  // 1. SCE TOU-D-5-8PM
+  const sce58 = getPresetById('sce-toud-58');
+  assert.equal(getWinterMonths(sce58), 8);
+  assert.equal(sce58.summer.peak, 0.72);
+  assert.equal(sce58.summer.offPeak, 0.34);
+  assert.equal(sce58.winter.peak, 0.55);
+  assert.equal(sce58.winter.superOffPeak, 0.32);
+  assert.deepEqual(
+    build24HourSchedule(sce58.summer.peakHours, sce58.summer.superOffPeakHours, sce58.summer, sce58.summer.hourlyTooltipOverrides, true, sce58.summerSchedule)
+      .filter((s) => s.tier === 'peak')
+      .map((s) => s.hour),
+    [17, 18, 19],
+  );
+
+  // 2. SCE TOU-D-PRIME
+  const scePrime = getPresetById('sce-toud-prime');
+  assert.equal(getWinterMonths(scePrime), 8);
+  assert.equal(scePrime.summer.peak, 0.61);
+  assert.equal(scePrime.summer.offPeak, 0.26);
+  assert.equal(scePrime.winter.superOffPeak, 0.24);
+
+  // 3. CPA TOU-SMART Pilot (Delivery + Supply split open by default)
+  const cpa = getPresetById('cpa-tou-smart');
+  assert.equal(cpa.supportsDeliverySupplySplit, true);
+  assert.equal(getWinterMonths(cpa), 8);
+  const cpaSum = sumDeliveryAndSupplyRates(cpa.winter.deliveryRates!, cpa.winter.supplyRates!);
+  assert.deepEqual(cpaSum, { peak: 0.55, offPeak: 0.36, superOffPeak: 0.27 });
+  assert.equal(formatRateInput(cpa.winter.supplyRates!.superOffPeak!), '0.000');
+
+  // 4. Glendale L-1-B (Low 12-9 PM Peak vs High 2-8 PM Peak)
+  const gwp = getPresetById('gwp-l1b');
+  assert.equal(getWinterMonths(gwp), 8);
+  assert.equal(getWeekendPeakBehavior(gwp), 'superOffPeak');
+  assert.equal(getSeasonLabel(gwp, 'winter'), 'Low Season (Nov–Jun)');
+  assert.equal(getSeasonLabel(gwp, 'summer'), 'High Season (Jul–Oct)');
+  const gwpLowSlots = build24HourSchedule(gwp.winter.peakHours, gwp.winter.superOffPeakHours, gwp.winter, gwp.winter.hourlyTooltipOverrides, true, gwp.winterSchedule);
+  const gwpHighSlots = build24HourSchedule(gwp.summer.peakHours, gwp.summer.superOffPeakHours, gwp.summer, gwp.summer.hourlyTooltipOverrides, true, gwp.summerSchedule);
+  assert.equal(gwpLowSlots.filter((s) => s.tier === 'peak').length, 9);
+  assert.equal(gwpLowSlots.filter((s) => s.tier === 'superOffPeak').length, 15);
+  assert.equal(gwpHighSlots.filter((s) => s.tier === 'peak').length, 6);
+  assert.equal(gwpHighSlots.filter((s) => s.tier === 'superOffPeak').length, 18);
+
+  // 5. Burbank BWP (Winter 0 On-Peak hrs vs Summer 4-7 PM On-Peak, 7/5 blend)
+  const bwp = getPresetById('bwp-tou');
+  assert.equal(getWinterMonths(bwp), 7);
+  assert.equal(getWeekendPeakBehavior(bwp), 'superOffPeak');
+  const bwpWinterSlots = build24HourSchedule(bwp.winter.peakHours, bwp.winter.superOffPeakHours, bwp.winter, undefined, true, bwp.winterSchedule);
+  const bwpSummerSlots = build24HourSchedule(bwp.summer.peakHours, bwp.summer.superOffPeakHours, bwp.summer, undefined, true, bwp.summerSchedule);
+  assert.equal(bwpWinterSlots.filter((s) => s.tier === 'peak').length, 0);
+  assert.equal(bwpWinterSlots.filter((s) => s.tier === 'offPeak').length, 15);
+  assert.equal(bwpWinterSlots.filter((s) => s.tier === 'superOffPeak').length, 9);
+  assert.deepEqual(
+    bwpSummerSlots.filter((s) => s.tier === 'peak').map((s) => s.hour),
+    [16, 17, 18],
+  );
+
+  // 6. SMUD 5-8 PM (Non-Summer 3 red + 21 green vs Summer 3 red + 9 amber + 12 green, 8/4 blend)
+  const smud = getPresetById('smud-tod-58');
+  assert.equal(getWinterMonths(smud), 8);
+  assert.equal(getWeekendPeakBehavior(smud), 'superOffPeak');
+  const smudNonSummerSlots = build24HourSchedule(smud.winter.peakHours, smud.winter.superOffPeakHours, smud.winter, smud.winter.hourlyTooltipOverrides, true, smud.winterSchedule);
+  const smudSummerSlots = build24HourSchedule(smud.summer.peakHours, smud.summer.superOffPeakHours, smud.summer, undefined, true, smud.summerSchedule);
+  assert.equal(smudNonSummerSlots.filter((s) => s.tier === 'peak').length, 3);
+  assert.equal(smudNonSummerSlots.filter((s) => s.tier === 'superOffPeak').length, 21);
+  assert.equal(smudSummerSlots.filter((s) => s.tier === 'peak').length, 3);
+  assert.equal(smudSummerSlots.filter((s) => s.tier === 'offPeak').length, 9);
+  assert.equal(smudSummerSlots.filter((s) => s.tier === 'superOffPeak').length, 12);
 });
 
 test('ComEd Chicago presets configure Delivery + Supply splits, 4 daily windows, and exact Morning/Evening tooltips', () => {
@@ -338,6 +459,37 @@ test('ComEd Chicago presets configure Delivery + Supply splits, 4 daily windows,
   assert.equal(fixed.summer.peak, 0.223);
   assert.equal(fixed.summer.offPeak, 0.148);
   assert.equal(fixed.summer.superOffPeak, 0.137);
+
+  // All three ComEd presets use 8 Non-Summer + 4 Summer months; PSE stays 6/6
+  assert.equal(getWinterMonths(tod), 8);
+  assert.equal(getWinterMonths(hourly), 8);
+  assert.equal(getWinterMonths(fixed), 8);
+  assert.equal(getWinterMonths(getPresetById('pse-327')), 6);
+  assert.equal(getWinterMonths(getPresetById('pse-307')), 6);
+
+  // ComEd TOD 8/4 blended annual savings at default 378.3 kWh/mo (~$910.40/yr from either season view)
+  const todNonSummerView = calculatePortfolioSummary(
+    DEFAULT_APPLIANCES,
+    tod.winter,
+    tod.summer,
+    getWinterMonths(tod),
+  );
+  const todSummerView = calculatePortfolioSummary(
+    DEFAULT_APPLIANCES,
+    tod.summer,
+    tod.winter,
+    12 - getWinterMonths(tod),
+  );
+  assert.equal(formatCurrency(todNonSummerView.annualSavings), '$910.40');
+  assert.equal(formatCurrency(todSummerView.annualSavings), '$910.40');
+  assert.ok(Math.abs(todNonSummerView.annualSavings - todSummerView.annualSavings) < 1e-6);
+
+  // Delivery/Supply input formatting consistently renders 3 decimal places on preset values
+  assert.equal(formatRateInput(tod.winter.supplyRates!.offPeak), '0.050');
+  assert.equal(formatRateInput(tod.winter.deliveryRates!.peak), '0.119');
+  assert.equal(formatRateInput(0), '0.000');
+  assert.equal(formatRateInput(0.06), '0.060');
+  assert.equal(formatRateInput(0.0465), '0.0465');
 });
 
 test('selectEvOnlyAppliances and toggleAllAppliances update enabled states cleanly', () => {
@@ -443,6 +595,6 @@ test('buildShareSummaryText formats utility name, custom tier/season labels, sav
     summary: ladwpSummary,
   });
   assert.ok(ladwpText.includes('LADWP R-1B (Low Season (Oct–May))'));
-  assert.ok(ladwpText.includes('High Peak $0.302/kWh · Low Peak $0.290/kWh · Base $0.278/kWh'));
+  assert.ok(ladwpText.includes('High Peak $0.302/kWh · Low Peak $0.302/kWh · Base $0.278/kWh'));
   assert.ok(ladwpText.includes('Blended Low + High Season'));
 });

@@ -20,6 +20,7 @@ import {
   getSeasonLabel,
   getTierLabels,
   getWeekendPeakBehavior,
+  getWinterMonths,
   type RateTier,
   type Season,
   type TierRateNumbers,
@@ -336,9 +337,18 @@ export default function App() {
     };
   }, [selectedPreset, season, weekendPeakBehavior]);
 
+  const winterMonths = getWinterMonths(selectedPreset);
+  const currentSeasonMonths = season === 'winter' ? winterMonths : 12 - winterMonths;
+
   const summary = useMemo(
-    () => calculatePortfolioSummary(appliances, effectiveActiveRates, otherSeasonRates),
-    [appliances, effectiveActiveRates, otherSeasonRates],
+    () =>
+      calculatePortfolioSummary(
+        appliances,
+        effectiveActiveRates,
+        otherSeasonRates,
+        currentSeasonMonths,
+      ),
+    [appliances, effectiveActiveRates, otherSeasonRates, currentSeasonMonths],
   );
 
   const handleToggleAppliance = (id: string) => {
