@@ -1,5 +1,11 @@
 import type { ApplianceItem } from '../data/appliances';
-import type { RateTier, Season } from '../data/utilityPresets';
+import {
+  DEFAULT_TIER_LABELS,
+  type RateTier,
+  type ResolvedTierLabels,
+  type Season,
+  type WeekendPeakBehavior,
+} from '../data/utilityPresets';
 
 /** Exact average weeks per calendar month (52 / 12 ≈ 4.3333) */
 export const WEEKS_PER_MONTH = 52 / 12;
@@ -8,6 +14,8 @@ export interface ActiveRates {
   peak: number;
   offPeak: number;
   superOffPeak: number | null;
+  weekendPeakBehavior?: WeekendPeakBehavior;
+  /** @deprecated Prefer weekendPeakBehavior */
   weekdaysOnlyPeak?: boolean;
 }
 
@@ -26,6 +34,8 @@ export interface ApplianceCostResult {
   annualSavings: number;
   monthlyKwhShifted: number;
   includesWeekendOffPeak: boolean;
+  /** Which weekend rate tier was automatically applied to runs > 5/wk, if any */
+  weekendDowngradeTier: Exclude<RateTier, 'peak'> | null;
 }
 
 export interface PortfolioSummary {
@@ -111,6 +121,11 @@ export function calculateMonthlyKwh(watts: number, hoursPerRun: number, runsPerW
   return calculateKwhPerRun(watts, hoursPerRun) * runsPerWeek * WEEKS_PER_MONTH;
 }
 
+export function resolveWeekendPeakBehavior(rates: ActiveRates): WeekendPeakBehavior {
+  if (rates.weekendPeakBehavior) return rates.weekendPeakBehavior;
+  return rates.weekdaysOnlyPeak ? 'offPeak' : 'dailyPeak';
+}
+
 export function calculateApplianceImpact(
   appliance: ApplianceItem,
   rates: ActiveRates,
@@ -124,32 +139,64 @@ export function calculateApplianceImpact(
   const currentRate = getEffectiveRate(effectiveCurrentTier, rates);
   const targetRate = getEffectiveRate(effectiveTargetTier, rates);
 
-  const includesWeekendOffPeak =
-    Boolean(rates.weekdaysOnlyPeak) &&
-    effectiveCurrentTier === 'peak' &&
-    appliance.runsPerWeek > 5;
+  const weekendBehavior = resolveWeekendPeakBehavior(rates);
+  const hasWeekendRuns = appliance.runsPerWeek > 5;
+  const weekdayRuns = hasWeekendRuns ? 5 : appliance.runsPerWeek;
+  const weekendRuns = hasWeekendRuns ? appliance.runsPerWeek - 5 : 0;
 
-  const weekdayRuns = includesWeekendOffPeak ? 5 : appliance.runsPerWeek;
-  const weekendRuns = includesWeekendOffPeak ? appliance.runsPerWeek - 5 : 0;
+  let weekendDowngradeTier: Exclude<RateTier, 'peak'> | null = null;
+  if (hasWeekendRuns) {
+    if (weekendBehavior === 'offPeak' && effectiveCurrentTier === 'peak') {
+      weekendDowngradeTier = 'offPeak';
+    } else if (
+      weekendBehavior === 'superOffPeak' &&
+      (effectiveCurrentTier === 'peak' || effectiveCurrentTier === 'offPeak')
+    ) {
+      weekendDowngradeTier = hasSuperOffPeakTier(rates) ? 'superOffPeak' : 'offPeak';
+    }
+  }
 
-  const currentMonthlyCost = includesWeekendOffPeak
+  const includesWeekendOffPeak = weekendDowngradeTier !== null;
+
+  const currentMonthlyCost =
+    weekendDowngradeTier !== null
+      ? kwhPerRun *
+        WEEKS_PER_MONTH *
+        (weekdayRuns * currentRate + weekendRuns * getEffectiveRate(weekendDowngradeTier, rates))
+      : monthlyKwh * currentRate;
+
+  // On plans where weekends are always Base/Super Off-Peak (e.g., LADWP R-1B),
+  // targeting the weekday Low Peak (offPeak) tier still prices weekend runs at Base.
+  const targetAppliesWeekendBase =
+    hasWeekendRuns &&
+    weekendBehavior === 'superOffPeak' &&
+    effectiveTargetTier === 'offPeak' &&
+    hasSuperOffPeakTier(rates);
+
+  const optimizedMonthlyCost = targetAppliesWeekendBase
     ? kwhPerRun *
       WEEKS_PER_MONTH *
-      (weekdayRuns * getEffectiveRate('peak', rates) +
-        weekendRuns * getEffectiveRate('offPeak', rates))
-    : monthlyKwh * currentRate;
-  const optimizedMonthlyCost = monthlyKwh * targetRate;
+      (weekdayRuns * targetRate + weekendRuns * getEffectiveRate('superOffPeak', rates))
+    : monthlyKwh * targetRate;
+
   const monthlySavings = currentMonthlyCost - optimizedMonthlyCost;
   const annualSavings = monthlySavings * 12;
 
   let monthlyKwhShifted = 0;
-  if (includesWeekendOffPeak) {
-    monthlyKwhShifted =
-      effectiveTargetTier === 'offPeak'
-        ? kwhPerRun * weekdayRuns * WEEKS_PER_MONTH
-        : monthlyKwh;
-  } else if (effectiveCurrentTier !== effectiveTargetTier) {
-    monthlyKwhShifted = monthlyKwh;
+  if (effectiveCurrentTier !== effectiveTargetTier) {
+    if (weekendDowngradeTier !== null) {
+      // Weekend runs only shift if they change tier between current and target
+      const currentWeekendTier: RateTier = weekendDowngradeTier;
+      const targetWeekendTier: RateTier = targetAppliesWeekendBase
+        ? 'superOffPeak'
+        : effectiveTargetTier;
+      monthlyKwhShifted =
+        currentWeekendTier === targetWeekendTier
+          ? kwhPerRun * weekdayRuns * WEEKS_PER_MONTH
+          : monthlyKwh;
+    } else {
+      monthlyKwhShifted = monthlyKwh;
+    }
   }
 
   return {
@@ -167,6 +214,7 @@ export function calculateApplianceImpact(
     annualSavings,
     monthlyKwhShifted,
     includesWeekendOffPeak,
+    weekendDowngradeTier,
   };
 }
 
@@ -351,28 +399,49 @@ export function formatRate(rate: number): string {
   return `$${safe.toFixed(3)}/kWh`;
 }
 
-export function getTierDisplayName(tier: RateTier): string {
-  if (tier === 'peak') return 'Peak';
-  if (tier === 'superOffPeak') return 'Super Off-Peak';
-  return 'Off-Peak';
+export function getTierDisplayName(
+  tier: RateTier,
+  labels: Pick<ResolvedTierLabels, 'peak' | 'offPeak' | 'superOffPeak'> = DEFAULT_TIER_LABELS,
+): string {
+  if (tier === 'peak') return labels.peak;
+  if (tier === 'superOffPeak') return labels.superOffPeak;
+  return labels.offPeak;
 }
 
 export function buildShareSummaryText(params: {
   utilityName: string;
   season: Season;
+  seasonDisplayLabel?: string;
+  blendedAnnualLabel?: string;
+  tierLabels?: Pick<ResolvedTierLabels, 'peak' | 'offPeak' | 'superOffPeak'>;
   isCustomPlan: boolean;
   rates: ActiveRates;
   summary: PortfolioSummary;
 }): string {
-  const { utilityName, season, isCustomPlan, rates, summary } = params;
-  const seasonLabel = isCustomPlan ? 'Custom Schedule' : season === 'winter' ? 'Winter' : 'Summer';
+  const {
+    utilityName,
+    season,
+    seasonDisplayLabel,
+    blendedAnnualLabel,
+    tierLabels = DEFAULT_TIER_LABELS,
+    isCustomPlan,
+    rates,
+    summary,
+  } = params;
+  const seasonLabel = isCustomPlan
+    ? 'Custom Schedule'
+    : seasonDisplayLabel ?? (season === 'winter' ? 'Winter' : 'Summer');
   const rateParts = [
-    `Peak ${formatRate(rates.peak)}`,
-    `Off-Peak ${formatRate(rates.offPeak)}`,
+    `${tierLabels.peak} ${formatRate(rates.peak)}`,
+    `${tierLabels.offPeak} ${formatRate(rates.offPeak)}`,
   ];
   if (hasSuperOffPeakTier(rates)) {
-    rateParts.push(`Super Off-Peak ${formatRate(rates.superOffPeak as number)}`);
+    rateParts.push(`${tierLabels.superOffPeak} ${formatRate(rates.superOffPeak as number)}`);
   }
+
+  const annualSuffix = summary.isBlendedAnnual
+    ? ` (${blendedAnnualLabel ?? 'Blended Winter + Summer'})`
+    : '';
 
   const lines = [
     `PeakShift TOU Savings Summary`,
@@ -380,7 +449,7 @@ export function buildShareSummaryText(params: {
     `Rates: ${rateParts.join(' · ')}`,
     ``,
     `Estimated Monthly Savings: ${formatCurrency(summary.monthlySavings)} (${summary.billReductionPercent.toFixed(1)}% tracked cost reduction)`,
-    `Estimated Annual Savings: ${formatCurrency(summary.annualSavings)}${summary.isBlendedAnnual ? ' (Blended Winter + Summer)' : ''}`,
+    `Estimated Annual Savings: ${formatCurrency(summary.annualSavings)}${annualSuffix}`,
     `Monthly Cost: ${formatCurrency(summary.totalCurrentMonthlyCost)} -> ${formatCurrency(summary.totalOptimizedMonthlyCost)}`,
     `Monthly Energy Shifted: ${Math.round(summary.totalMonthlyKwhShifted)} kWh across ${summary.enabledCount} appliance${summary.enabledCount === 1 ? '' : 's'}`,
   ];

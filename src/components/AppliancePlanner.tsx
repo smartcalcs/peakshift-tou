@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Minus, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { ApplianceItem } from '../data/appliances';
-import type { RateTier } from '../data/utilityPresets';
+import {
+  DEFAULT_TIER_LABELS,
+  type RateTier,
+  type ResolvedTierLabels,
+} from '../data/utilityPresets';
 import {
   calculateApplianceImpact,
   formatCurrency,
@@ -15,6 +19,7 @@ import {
 interface AppliancePlannerProps {
   appliances: ApplianceItem[];
   activeRates: ActiveRates;
+  tierLabels?: ResolvedTierLabels;
   onToggleAppliance: (id: string) => void;
   onUpdateAppliance: (id: string, patch: Partial<ApplianceItem>) => void;
   onRemoveAppliance: (id: string) => void;
@@ -32,6 +37,7 @@ const INITIAL_FORM: CustomApplianceInput = {
 export function AppliancePlanner({
   appliances,
   activeRates,
+  tierLabels = DEFAULT_TIER_LABELS,
   onToggleAppliance,
   onUpdateAppliance,
   onRemoveAppliance,
@@ -124,7 +130,7 @@ export function AppliancePlanner({
           <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>
             {allAlreadyCheapest
-              ? `Optimized — All Enabled Set to ${cheapestTier === 'superOffPeak' ? 'Super Off-Peak' : 'Off-Peak'}`
+              ? `Optimized — All Enabled Set to ${cheapestTier === 'superOffPeak' ? tierLabels.superOffPeak : tierLabels.offPeak}`
               : 'Shift All Enabled Appliances to Cheapest Hours'}
           </span>
         </button>
@@ -350,9 +356,11 @@ export function AppliancePlanner({
                         {formatCurrency(impact.currentMonthlyCost)} →{' '}
                         {formatCurrency(impact.optimizedMonthlyCost)}
                       </p>
-                      {impact.includesWeekendOffPeak && (
+                      {impact.weekendDowngradeTier && (
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                          Includes weekend Off-Peak
+                          {impact.weekendDowngradeTier === 'superOffPeak'
+                            ? `Includes weekend ${tierLabels.superOffPeak} rate`
+                            : `Includes weekend ${tierLabels.offPeak}`}
                         </p>
                       )}
                     </div>
@@ -529,10 +537,10 @@ export function AppliancePlanner({
                               }`}
                             >
                               {tier === 'peak'
-                                ? 'Peak'
+                                ? tierLabels.peak
                                 : tier === 'superOffPeak'
-                                  ? 'Super Off'
-                                  : 'Off-Peak'}
+                                  ? tierLabels.superOffPeakShort
+                                  : tierLabels.offPeak}
                             </button>
                           );
                         })}
@@ -568,7 +576,9 @@ export function AppliancePlanner({
                                   : 'text-slate-600 hover:text-slate-900'
                               }`}
                             >
-                              {tier === 'superOffPeak' ? 'Super Off-Peak' : 'Off-Peak'}
+                              {tier === 'superOffPeak'
+                                ? tierLabels.superOffPeak
+                                : tierLabels.offPeak}
                             </button>
                           );
                         })}

@@ -16,6 +16,9 @@ import { UtilityRatePanel } from './components/UtilityRatePanel';
 import { DEFAULT_APPLIANCES, type ApplianceItem } from './data/appliances';
 import {
   getPresetById,
+  getSeasonLabel,
+  getTierLabels,
+  getWeekendPeakBehavior,
   type RateTier,
   type Season,
 } from './data/utilityPresets';
@@ -46,7 +49,15 @@ export default function App() {
   });
   const [hasCustomEdits, setHasCustomEdits] = useState(false);
 
-  // Custom plan hour windows (used when "custom" preset is active)
+  // Preserve Custom Utility Plan rates & windows across preset switches
+  const [customPlanRates, setCustomPlanRates] = useState<ActiveRates>(() => {
+    const customDefault = getPresetById('custom').winter;
+    return {
+      peak: customDefault.peak,
+      offPeak: customDefault.offPeak,
+      superOffPeak: customDefault.superOffPeak,
+    };
+  });
   const [customPeakStart, setCustomPeakStart] = useState(16); // 4:00 PM
   const [customPeakEnd, setCustomPeakEnd] = useState(21); // 9:00 PM
   const [customSuperStart, setCustomSuperStart] = useState(23); // 11:00 PM
@@ -57,6 +68,15 @@ export default function App() {
 
   const syncRatesFromPreset = (presetId: string, nextSeason: Season) => {
     const preset = getPresetById(presetId);
+    if (preset.isCustom) {
+      setActiveRates({
+        peak: customPlanRates.peak,
+        offPeak: customPlanRates.offPeak,
+        superOffPeak: customPlanRates.superOffPeak,
+      });
+      setHasCustomEdits(false);
+      return;
+    }
     const seasonal = preset[nextSeason];
     setActiveRates({
       peak: seasonal.peak,
@@ -77,10 +97,16 @@ export default function App() {
   };
 
   const handleRateChange = (tier: RateTier, value: number | null) => {
-    setActiveRates((prev) => ({
-      ...prev,
-      [tier]: value,
-    }));
+    setActiveRates((prev) => {
+      const next = {
+        ...prev,
+        [tier]: value,
+      };
+      if (selectedPreset.isCustom) {
+        setCustomPlanRates(next);
+      }
+      return next;
+    });
     setHasCustomEdits(true);
   };
 
@@ -113,12 +139,23 @@ export default function App() {
     customSuperEnd,
   ]);
 
+  const weekendPeakBehavior = getWeekendPeakBehavior(selectedPreset);
+  const tierLabels = useMemo(() => getTierLabels(selectedPreset), [selectedPreset]);
+  const seasonDisplayLabel = useMemo(
+    () => getSeasonLabel(selectedPreset, season),
+    [selectedPreset, season],
+  );
+  const blendedAnnualLabel =
+    selectedPreset.winterLabel && !selectedPreset.winterLabel.startsWith('Winter')
+      ? 'Blended Low + High Season'
+      : 'Blended Winter + Summer';
+
   const effectiveActiveRates = useMemo<ActiveRates>(
     () => ({
       ...activeRates,
-      weekdaysOnlyPeak: Boolean(selectedPreset.weekdaysOnlyPeak),
+      weekendPeakBehavior,
     }),
-    [activeRates, selectedPreset.weekdaysOnlyPeak],
+    [activeRates, weekendPeakBehavior],
   );
 
   const otherSeasonRates = useMemo<ActiveRates | undefined>(() => {
@@ -128,9 +165,9 @@ export default function App() {
       peak: opposite.peak,
       offPeak: opposite.offPeak,
       superOffPeak: opposite.superOffPeak,
-      weekdaysOnlyPeak: Boolean(selectedPreset.weekdaysOnlyPeak),
+      weekendPeakBehavior,
     };
-  }, [selectedPreset, season]);
+  }, [selectedPreset, season, weekendPeakBehavior]);
 
   const summary = useMemo(
     () => calculatePortfolioSummary(appliances, effectiveActiveRates, otherSeasonRates),
@@ -160,7 +197,7 @@ export default function App() {
   };
 
   const handleShiftAllToCheapest = () => {
-    setAppliances((prev) => shiftAllEnabledToCheapest(prev, activeRates));
+    setAppliances((prev) => shiftAllEnabledToCheapest(prev, effectiveActiveRates));
   };
 
   return (
@@ -206,7 +243,7 @@ export default function App() {
         />
 
         {/* 2. Live Hero KPI Cards Strip */}
-        <HeroKpiStrip summary={summary} />
+        <HeroKpiStrip summary={summary} blendedAnnualLabel={blendedAnnualLabel} />
 
         {/* 3. Main 2-Column Workspace: Appliance Planner + Sticky Results & Chart */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -214,6 +251,7 @@ export default function App() {
             <AppliancePlanner
               appliances={appliances}
               activeRates={effectiveActiveRates}
+              tierLabels={tierLabels}
               onToggleAppliance={handleToggleAppliance}
               onUpdateAppliance={handleUpdateAppliance}
               onRemoveAppliance={handleRemoveAppliance}
@@ -226,6 +264,9 @@ export default function App() {
             <ResultsChartCard
               utilityName={selectedPreset.shortName}
               season={season}
+              seasonDisplayLabel={seasonDisplayLabel}
+              blendedAnnualLabel={blendedAnnualLabel}
+              tierLabels={tierLabels}
               isCustomPlan={Boolean(selectedPreset.isCustom)}
               activeRates={effectiveActiveRates}
               summary={summary}

@@ -2,9 +2,13 @@ import { formatCurrency, type PortfolioSummary } from '../utils/calculations';
 
 interface HeroKpiStripProps {
   summary: PortfolioSummary;
+  blendedAnnualLabel?: string;
 }
 
-export function HeroKpiStrip({ summary }: HeroKpiStripProps) {
+export function HeroKpiStrip({
+  summary,
+  blendedAnnualLabel = 'Blended Winter + Summer',
+}: HeroKpiStripProps) {
   const isPositiveSavings = summary.monthlySavings > 0.005;
 
   return (
@@ -40,7 +44,7 @@ export function HeroKpiStrip({ summary }: HeroKpiStripProps) {
             {formatCurrency(summary.annualSavings)}
           </p>
           <p data-testid="kpi-annual-subtitle" className="mt-1 text-xs text-slate-500">
-            {summary.isBlendedAnnual ? 'Blended Winter + Summer' : 'Projected over 12 months'}
+            {summary.isBlendedAnnual ? blendedAnnualLabel : 'Projected over 12 months'}
           </p>
         </div>
 

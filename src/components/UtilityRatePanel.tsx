@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
   UTILITY_PRESETS,
+  getSeasonLabel,
+  getTierLabels,
   type RateTier,
   type Season,
   type UtilityPreset,
@@ -62,6 +64,9 @@ export function UtilityRatePanel({
   const isCustom = Boolean(selectedPreset.isCustom);
   const superEnabled = hasSuperOffPeakTier(activeRates);
   const seasonMeta = selectedPreset[season];
+  const tierLabels = getTierLabels(selectedPreset);
+  const winterButtonLabel = getSeasonLabel(selectedPreset, 'winter');
+  const summerButtonLabel = getSeasonLabel(selectedPreset, 'summer');
   const schedule = build24HourSchedule(peakHours, superOffPeakHours, activeRates);
   const inspectedSlot = hoveredHour !== null ? schedule[hoveredHour] : null;
 
@@ -105,7 +110,10 @@ export function UtilityRatePanel({
           <select
             id="utility-preset-select"
             value={selectedPreset.id}
-            onChange={(e) => onSelectPreset(e.target.value)}
+            onChange={(e) => {
+              setHoveredHour(null);
+              onSelectPreset(e.target.value);
+            }}
             className="w-full min-h-[44px] px-3.5 py-2.5 text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-colors"
           >
             {UTILITY_PRESETS.map((preset) => (
@@ -129,7 +137,10 @@ export function UtilityRatePanel({
             >
               <button
                 type="button"
-                onClick={() => onChangeSeason('winter')}
+                onClick={() => {
+                  setHoveredHour(null);
+                  onChangeSeason('winter');
+                }}
                 aria-pressed={season === 'winter'}
                 className={`flex-1 sm:flex-none min-h-[38px] px-2.5 sm:px-4 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   season === 'winter'
@@ -137,11 +148,14 @@ export function UtilityRatePanel({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Winter ({selectedPreset.winter.seasonMonthsLabel})
+                {winterButtonLabel}
               </button>
               <button
                 type="button"
-                onClick={() => onChangeSeason('summer')}
+                onClick={() => {
+                  setHoveredHour(null);
+                  onChangeSeason('summer');
+                }}
                 aria-pressed={season === 'summer'}
                 className={`flex-1 sm:flex-none min-h-[38px] px-2.5 sm:px-4 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   season === 'summer'
@@ -149,7 +163,7 @@ export function UtilityRatePanel({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Summer ({selectedPreset.summer.seasonMonthsLabel})
+                {summerButtonLabel}
               </button>
             </div>
           </div>
@@ -162,10 +176,10 @@ export function UtilityRatePanel({
         <div>
           <label
             htmlFor="rate-peak-input"
-            className="flex items-center justify-between text-xs font-semibold text-rose-700 mb-1.5"
+            className="flex items-center justify-between gap-2 text-xs font-semibold text-rose-700 mb-1.5"
           >
-            <span>Peak Rate ($/kWh)</span>
-            <span className="font-normal text-slate-500">
+            <span>{tierLabels.peak} Rate ($/kWh)</span>
+            <span className="font-normal text-slate-500 text-right">
               {isCustom
                 ? `${formatHourFull(customPeakStart)} – ${formatHourFull(customPeakEnd)}`
                 : seasonMeta.peakWindowLabel}
@@ -199,10 +213,12 @@ export function UtilityRatePanel({
         <div>
           <label
             htmlFor="rate-offpeak-input"
-            className="flex items-center justify-between text-xs font-semibold text-amber-700 mb-1.5"
+            className="flex items-center justify-between gap-2 text-xs font-semibold text-amber-700 mb-1.5"
           >
-            <span>Off-Peak Rate ($/kWh)</span>
-            <span className="font-normal text-slate-500">Standard hours</span>
+            <span>{tierLabels.offPeak} Rate ($/kWh)</span>
+            <span className="font-normal text-slate-500 text-right">
+              {isCustom ? 'Standard hours' : (seasonMeta.offPeakWindowLabel ?? 'Standard hours')}
+            </span>
           </label>
           <div className="relative">
             <span
@@ -228,10 +244,10 @@ export function UtilityRatePanel({
           </div>
         </div>
 
-        {/* Super Off-Peak Rate */}
+        {/* Super Off-Peak / Base Rate */}
         <div>
-          <div className="flex items-center justify-between text-xs font-semibold text-emerald-700 mb-1.5">
-            <label htmlFor="rate-super-input">Super Off-Peak ($/kWh)</label>
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-emerald-700 mb-1.5">
+            <label htmlFor="rate-super-input">{tierLabels.superOffPeak} ($/kWh)</label>
             {isCustom ? (
               <label className="inline-flex items-center gap-1.5 font-normal text-slate-600 cursor-pointer">
                 <input
@@ -245,7 +261,7 @@ export function UtilityRatePanel({
                 Include tier
               </label>
             ) : (
-              <span className="font-normal text-slate-500">
+              <span className="font-normal text-slate-500 text-right">
                 {superEnabled
                   ? seasonMeta.superOffPeakWindowLabel ?? 'Discounted window'
                   : 'Not on this plan'}
@@ -277,7 +293,9 @@ export function UtilityRatePanel({
             </div>
           ) : (
             <div className="min-h-[44px] px-3.5 py-2 flex items-center justify-between text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl">
-              <span>2-tier plan (Peak &amp; Off-Peak only)</span>
+              <span>
+                2-tier plan ({tierLabels.peak} &amp; {tierLabels.offPeak} only)
+              </span>
               {!isCustom && (
                 <button
                   type="button"
@@ -388,7 +406,8 @@ export function UtilityRatePanel({
                         : 'text-amber-700'
                   }
                 >
-                  {getTierDisplayName(inspectedSlot.tier)} {formatRate(inspectedSlot.rate)}
+                  {getTierDisplayName(inspectedSlot.tier, tierLabels)}{' '}
+                  {formatRate(inspectedSlot.rate)}
                 </strong>
               </span>
             ) : (
@@ -423,7 +442,7 @@ export function UtilityRatePanel({
                 onClick={() =>
                   setHoveredHour((prev) => (prev === slot.hour ? null : slot.hour))
                 }
-                aria-label={`${slot.rangeLabel}: ${getTierDisplayName(slot.tier)} at ${formatRate(slot.rate)}`}
+                aria-label={`${slot.rangeLabel}: ${getTierDisplayName(slot.tier, tierLabels)} at ${formatRate(slot.rate)}`}
                 className={`h-8 sm:h-9 rounded-sm transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900 ${barColor} ${
                   isSelected ? 'scale-y-110 ring-2 ring-slate-900/80 z-10' : ''
                 }`}
@@ -445,14 +464,14 @@ export function UtilityRatePanel({
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-600">
           <div className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-xs bg-rose-500 shrink-0" aria-hidden="true" />
-            <span className="font-medium text-slate-800">Peak</span>
+            <span className="font-medium text-slate-800">{tierLabels.peak}</span>
             <span className="font-mono tabular-nums text-slate-500">
               {formatRate(activeRates.peak)}
             </span>
           </div>
           <div className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-xs bg-amber-400 shrink-0" aria-hidden="true" />
-            <span className="font-medium text-slate-800">Off-Peak</span>
+            <span className="font-medium text-slate-800">{tierLabels.offPeak}</span>
             <span className="font-mono tabular-nums text-slate-500">
               {formatRate(activeRates.offPeak)}
             </span>
@@ -463,13 +482,22 @@ export function UtilityRatePanel({
                 className="w-2.5 h-2.5 rounded-xs bg-emerald-500 shrink-0"
                 aria-hidden="true"
               />
-              <span className="font-medium text-slate-800">Super Off-Peak</span>
+              <span className="font-medium text-slate-800">{tierLabels.superOffPeak}</span>
               <span className="font-mono tabular-nums text-slate-500">
                 {formatRate(activeRates.superOffPeak)}
               </span>
             </div>
           )}
         </div>
+
+        {selectedPreset.rateNote && (
+          <p
+            data-testid="preset-rate-note"
+            className="mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500 leading-relaxed"
+          >
+            {selectedPreset.rateNote}
+          </p>
+        )}
       </div>
     </section>
   );

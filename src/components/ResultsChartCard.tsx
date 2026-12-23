@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { Season } from '../data/utilityPresets';
+import type { ResolvedTierLabels, Season } from '../data/utilityPresets';
 import {
   buildShareSummaryText,
   formatCurrency,
@@ -22,6 +22,9 @@ import {
 interface ResultsChartCardProps {
   utilityName: string;
   season: Season;
+  seasonDisplayLabel?: string;
+  blendedAnnualLabel?: string;
+  tierLabels?: ResolvedTierLabels;
   isCustomPlan: boolean;
   activeRates: ActiveRates;
   summary: PortfolioSummary;
@@ -38,6 +41,9 @@ interface ChartDatum {
 export function ResultsChartCard({
   utilityName,
   season,
+  seasonDisplayLabel,
+  blendedAnnualLabel,
+  tierLabels,
   isCustomPlan,
   activeRates,
   summary,
@@ -56,6 +62,9 @@ export function ResultsChartCard({
     const text = buildShareSummaryText({
       utilityName,
       season,
+      seasonDisplayLabel,
+      blendedAnnualLabel,
+      tierLabels,
       isCustomPlan,
       rates: activeRates,
       summary,
