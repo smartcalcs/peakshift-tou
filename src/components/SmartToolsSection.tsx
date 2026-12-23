@@ -13,10 +13,10 @@ interface SmartToolCard {
 const SMART_TOOLS: SmartToolCard[] = [
   {
     id: 'heavy-duty-smart-plug',
-    title: 'Heavy-Duty Smart Plug',
-    category: '15A–20A Appliance Scheduling',
+    title: 'Energy-Monitoring Smart Plug',
+    category: '15A Appliance Scheduling',
     description:
-      'Automate space heaters, dehumidifiers, window AC units, and garage freezers so they shut off automatically before peak utility hours begin.',
+      'Track wattage and automate lamps, fans, coffee makers, holiday lights, and small dehumidifiers (within a 15A / 1,800W limit) so they shut off before peak utility hours begin.',
     typicalSavings: 'Typical payback: 2–4 months',
     href: 'https://link.amazon/B0j1AB1t4',
     icon: PlugZap,
@@ -100,7 +100,7 @@ export function SmartToolsSection() {
                   rel="noopener noreferrer sponsored"
                   className="inline-flex items-center gap-1 min-h-[38px] px-3 py-1.5 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  Compare options
+                  View on Amazon
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               </div>

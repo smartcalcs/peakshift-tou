@@ -350,6 +350,11 @@ export function AppliancePlanner({
                         {formatCurrency(impact.currentMonthlyCost)} →{' '}
                         {formatCurrency(impact.optimizedMonthlyCost)}
                       </p>
+                      {impact.includesWeekendOffPeak && (
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Includes weekend Off-Peak
+                        </p>
+                      )}
                     </div>
                   ) : (
                     <span className="text-xs text-slate-400 whitespace-nowrap">Off</span>

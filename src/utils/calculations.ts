@@ -8,6 +8,7 @@ export interface ActiveRates {
   peak: number;
   offPeak: number;
   superOffPeak: number | null;
+  weekdaysOnlyPeak?: boolean;
 }
 
 export interface ApplianceCostResult {
@@ -24,6 +25,7 @@ export interface ApplianceCostResult {
   monthlySavings: number;
   annualSavings: number;
   monthlyKwhShifted: number;
+  includesWeekendOffPeak: boolean;
 }
 
 export interface PortfolioSummary {
@@ -122,11 +124,33 @@ export function calculateApplianceImpact(
   const currentRate = getEffectiveRate(effectiveCurrentTier, rates);
   const targetRate = getEffectiveRate(effectiveTargetTier, rates);
 
-  const currentMonthlyCost = monthlyKwh * currentRate;
+  const includesWeekendOffPeak =
+    Boolean(rates.weekdaysOnlyPeak) &&
+    effectiveCurrentTier === 'peak' &&
+    appliance.runsPerWeek > 5;
+
+  const weekdayRuns = includesWeekendOffPeak ? 5 : appliance.runsPerWeek;
+  const weekendRuns = includesWeekendOffPeak ? appliance.runsPerWeek - 5 : 0;
+
+  const currentMonthlyCost = includesWeekendOffPeak
+    ? kwhPerRun *
+      WEEKS_PER_MONTH *
+      (weekdayRuns * getEffectiveRate('peak', rates) +
+        weekendRuns * getEffectiveRate('offPeak', rates))
+    : monthlyKwh * currentRate;
   const optimizedMonthlyCost = monthlyKwh * targetRate;
   const monthlySavings = currentMonthlyCost - optimizedMonthlyCost;
   const annualSavings = monthlySavings * 12;
-  const monthlyKwhShifted = effectiveCurrentTier !== effectiveTargetTier ? monthlyKwh : 0;
+
+  let monthlyKwhShifted = 0;
+  if (includesWeekendOffPeak) {
+    monthlyKwhShifted =
+      effectiveTargetTier === 'offPeak'
+        ? kwhPerRun * weekdayRuns * WEEKS_PER_MONTH
+        : monthlyKwh;
+  } else if (effectiveCurrentTier !== effectiveTargetTier) {
+    monthlyKwhShifted = monthlyKwh;
+  }
 
   return {
     id: appliance.id,
@@ -142,6 +166,7 @@ export function calculateApplianceImpact(
     monthlySavings,
     annualSavings,
     monthlyKwhShifted,
+    includesWeekendOffPeak,
   };
 }
 

@@ -22,6 +22,7 @@ export interface UtilityPreset {
   state: string;
   scheduleCode: string;
   notes: string;
+  weekdaysOnlyPeak?: boolean;
   isCustom?: boolean;
   winter: SeasonalRates;
   summer: SeasonalRates;
@@ -35,6 +36,7 @@ export const UTILITY_PRESETS: UtilityPreset[] = [
     state: 'WA',
     scheduleCode: 'Schedule 327',
     notes: 'Oct 2026 all-in rates incl. riders. Peak applies Mon–Fri; weekends are Off-Peak & Super Off-Peak.',
+    weekdaysOnlyPeak: true,
     winter: {
       peak: 0.551,
       offPeak: 0.175,
@@ -63,6 +65,7 @@ export const UTILITY_PRESETS: UtilityPreset[] = [
     state: 'WA',
     scheduleCode: 'Schedule 307',
     notes: 'Oct 2026 all-in rates incl. riders. All other weekday hours and weekends are Off-Peak.',
+    weekdaysOnlyPeak: true,
     winter: {
       peak: 0.58,
       offPeak: 0.156,
@@ -143,6 +146,7 @@ export const UTILITY_PRESETS: UtilityPreset[] = [
     state: 'CA',
     scheduleCode: 'TOU-D-4-9PM',
     notes: 'Weekday 4–9 PM Peak year-round. Winter adds an 8 AM–4 PM Super Off-Peak solar window.',
+    weekdaysOnlyPeak: true,
     winter: {
       peak: 0.5,
       offPeak: 0.36,

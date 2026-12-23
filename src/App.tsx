@@ -113,6 +113,14 @@ export default function App() {
     customSuperEnd,
   ]);
 
+  const effectiveActiveRates = useMemo<ActiveRates>(
+    () => ({
+      ...activeRates,
+      weekdaysOnlyPeak: Boolean(selectedPreset.weekdaysOnlyPeak),
+    }),
+    [activeRates, selectedPreset.weekdaysOnlyPeak],
+  );
+
   const otherSeasonRates = useMemo<ActiveRates | undefined>(() => {
     if (selectedPreset.isCustom) return undefined;
     const opposite = selectedPreset[season === 'winter' ? 'summer' : 'winter'];
@@ -120,12 +128,13 @@ export default function App() {
       peak: opposite.peak,
       offPeak: opposite.offPeak,
       superOffPeak: opposite.superOffPeak,
+      weekdaysOnlyPeak: Boolean(selectedPreset.weekdaysOnlyPeak),
     };
   }, [selectedPreset, season]);
 
   const summary = useMemo(
-    () => calculatePortfolioSummary(appliances, activeRates, otherSeasonRates),
-    [appliances, activeRates, otherSeasonRates],
+    () => calculatePortfolioSummary(appliances, effectiveActiveRates, otherSeasonRates),
+    [appliances, effectiveActiveRates, otherSeasonRates],
   );
 
   const handleToggleAppliance = (id: string) => {
@@ -204,7 +213,7 @@ export default function App() {
           <div className="lg:col-span-7 min-w-0">
             <AppliancePlanner
               appliances={appliances}
-              activeRates={activeRates}
+              activeRates={effectiveActiveRates}
               onToggleAppliance={handleToggleAppliance}
               onUpdateAppliance={handleUpdateAppliance}
               onRemoveAppliance={handleRemoveAppliance}
@@ -218,7 +227,7 @@ export default function App() {
               utilityName={selectedPreset.shortName}
               season={season}
               isCustomPlan={Boolean(selectedPreset.isCustom)}
-              activeRates={activeRates}
+              activeRates={effectiveActiveRates}
               summary={summary}
             />
           </div>

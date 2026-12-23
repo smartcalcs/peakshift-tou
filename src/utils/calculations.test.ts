@@ -102,6 +102,45 @@ test('calculatePortfolioSummary blends 6 months Winter + 6 months Summer when ot
   assert.ok(Math.abs(blended.annualSavings - expectedAnnual) < 1e-6);
 });
 
+test('weekday-only Peak plans price 5 weekday runs at Peak and weekend runs at Off-Peak when runsPerWeek > 5', () => {
+  const pse327 = getPresetById('pse-327');
+  const pge = getPresetById('pge-etouc');
+  const ac = DEFAULT_APPLIANCES.find((a) => a.id === 'central-ac')!; // 3500W, 3 hrs, 7x/wk, Peak -> Off-Peak
+  const poolPump = DEFAULT_APPLIANCES.find((a) => a.id === 'pool-pump')!;
+
+  // Pool Pump disabled by default
+  assert.equal(poolPump.enabled, false);
+
+  // PSE 327 Winter with weekdaysOnlyPeak = true
+  const pseRates = { ...pse327.winter, weekdaysOnlyPeak: pse327.weekdaysOnlyPeak };
+  const acImpact7 = calculateApplianceImpact(ac, pseRates);
+  assert.equal(acImpact7.includesWeekendOffPeak, true);
+  // 10.5 kWh/day * (52/12) * (5 * 0.551 + 2 * 0.175)
+  const expectedCurrent7 = 10.5 * WEEKS_PER_MONTH * (5 * 0.551 + 2 * 0.175);
+  assert.ok(Math.abs(acImpact7.currentMonthlyCost - expectedCurrent7) < 1e-6);
+  // Only 5 weekday runs shift when Target is Off-Peak
+  assert.ok(Math.abs(acImpact7.monthlyKwhShifted - 10.5 * 5 * WEEKS_PER_MONTH) < 1e-6);
+
+  // 6x/week -> 5 Peak + 1 Off-Peak
+  const acImpact6 = calculateApplianceImpact({ ...ac, runsPerWeek: 6 }, pseRates);
+  assert.equal(acImpact6.includesWeekendOffPeak, true);
+  const expectedCurrent6 = 10.5 * WEEKS_PER_MONTH * (5 * 0.551 + 1 * 0.175);
+  assert.ok(Math.abs(acImpact6.currentMonthlyCost - expectedCurrent6) < 1e-6);
+
+  // 5x/week -> all 5 at Peak (no weekend split)
+  const acImpact5 = calculateApplianceImpact({ ...ac, runsPerWeek: 5 }, pseRates);
+  assert.equal(acImpact5.includesWeekendOffPeak, false);
+  const expectedCurrent5 = 10.5 * WEEKS_PER_MONTH * 5 * 0.551;
+  assert.ok(Math.abs(acImpact5.currentMonthlyCost - expectedCurrent5) < 1e-6);
+
+  // Daily-Peak plan (PG&E E-TOU-C) -> all 7 at Peak (no weekend split)
+  const pgeRates = { ...pge.summer, weekdaysOnlyPeak: pge.weekdaysOnlyPeak };
+  const pgeImpact7 = calculateApplianceImpact(ac, pgeRates);
+  assert.equal(pgeImpact7.includesWeekendOffPeak, false);
+  const expectedPge7 = 10.5 * WEEKS_PER_MONTH * 7 * 0.522;
+  assert.ok(Math.abs(pgeImpact7.currentMonthlyCost - expectedPge7) < 1e-6);
+});
+
 test('formatCurrency adds thousands separators and getShortChartLabel maps long names', () => {
   assert.equal(formatCurrency(2076.48), '$2,076.48');
   assert.equal(formatCurrency(-12.5), '-$12.50');
