@@ -1,0 +1,6 @@
+{
+  "name": "PeakShift",
+  "description": "Time-of-Use (TOU) Electricity & Appliance Cost Optimizer — calculate monthly and annual savings by shifting household appliances to off-peak hours.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

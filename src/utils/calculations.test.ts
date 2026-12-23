@@ -1,0 +1,158 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DEFAULT_APPLIANCES } from '../data/appliances';
+import { getPresetById } from '../data/utilityPresets';
+import {
+  WEEKS_PER_MONTH,
+  build24HourSchedule,
+  buildShareSummaryText,
+  calculateApplianceImpact,
+  calculateMonthlyKwh,
+  calculatePortfolioSummary,
+  expandHourRange,
+  formatCurrency,
+  getCheapestTier,
+  getShortChartLabel,
+  shiftAllEnabledToCheapest,
+  validateCustomAppliance,
+} from './calculations';
+
+test('calculateMonthlyKwh matches Watts * Hours / 1000 * Runs/Week * (52/12)', () => {
+  // Electric Clothes Dryer: 3000W, 1 hr, 5x/week
+  const expected = (3000 * 1 / 1000) * 5 * WEEKS_PER_MONTH;
+  assert.equal(calculateMonthlyKwh(3000, 1, 5), expected);
+  assert.equal(Math.round(expected * 100) / 100, 65);
+});
+
+test('PSE Schedule 327 Winter savings calculation for Level 2 EV Charger', () => {
+  const pse327 = getPresetById('pse-327');
+  const ev = DEFAULT_APPLIANCES.find((a) => a.id === 'ev-charger-l2')!;
+  const impact = calculateApplianceImpact(ev, pse327.winter);
+
+  // 7.2kW * 3h = 21.6 kWh/run * 3/wk * (52/12) = 280.8 kWh/mo
+  assert.ok(Math.abs(impact.kwhPerRun - 21.6) < 1e-9);
+  assert.ok(Math.abs(impact.monthlyKwh - 280.8) < 1e-6);
+  // Peak $0.551 -> Super Off-Peak $0.123 => $0.428/kWh saved => $120.1824/mo
+  assert.ok(Math.abs(impact.monthlySavings - 280.8 * (0.551 - 0.123)) < 1e-6);
+  assert.equal(impact.effectiveTargetTier, 'superOffPeak');
+});
+
+test('Plans without Super Off-Peak gracefully fall back to Off-Peak', () => {
+  const pse307 = getPresetById('pse-307');
+  const ev = DEFAULT_APPLIANCES.find((a) => a.id === 'ev-charger-l2')!;
+  assert.equal(ev.targetTier, 'superOffPeak');
+
+  const impact = calculateApplianceImpact(ev, pse307.winter);
+  assert.equal(impact.effectiveTargetTier, 'offPeak');
+  assert.equal(impact.targetRate, 0.156);
+  assert.equal(getCheapestTier(pse307.winter), 'offPeak');
+});
+
+test('shiftAllEnabledToCheapest updates only enabled appliances to cheapest tier', () => {
+  const pse327 = getPresetById('pse-327');
+  const modified = DEFAULT_APPLIANCES.map((a) => ({
+    ...a,
+    targetTier: 'offPeak' as const,
+  }));
+
+  const shifted = shiftAllEnabledToCheapest(modified, pse327.winter);
+  for (const item of shifted) {
+    if (item.enabled) {
+      assert.equal(item.targetTier, 'superOffPeak');
+    } else {
+      assert.equal(item.targetTier, 'offPeak');
+    }
+  }
+});
+
+test('calculatePortfolioSummary aggregates default 3 enabled appliances accurately', () => {
+  const pse327 = getPresetById('pse-327');
+  const summary = calculatePortfolioSummary(DEFAULT_APPLIANCES, pse327.winter);
+
+  assert.equal(summary.enabledCount, 3);
+  assert.equal(summary.isBlendedAnnual, false);
+  assert.ok(summary.monthlySavings > 150);
+  assert.ok(Math.abs(summary.annualSavings - summary.monthlySavings * 12) < 1e-6);
+  assert.ok(summary.billReductionPercent > 70 && summary.billReductionPercent < 80);
+  assert.equal(summary.totalMonthlyKwhShifted, summary.totalMonthlyKwh);
+});
+
+test('calculatePortfolioSummary blends 6 months Winter + 6 months Summer when otherSeasonRates is provided', () => {
+  const pse327 = getPresetById('pse-327');
+  const winterOnly = calculatePortfolioSummary(DEFAULT_APPLIANCES, pse327.winter);
+  const summerOnly = calculatePortfolioSummary(DEFAULT_APPLIANCES, pse327.summer);
+  const blended = calculatePortfolioSummary(DEFAULT_APPLIANCES, pse327.winter, pse327.summer);
+
+  assert.equal(blended.isBlendedAnnual, true);
+  assert.equal(blended.monthlySavings, winterOnly.monthlySavings);
+  const expectedAnnual = 6 * winterOnly.monthlySavings + 6 * summerOnly.monthlySavings;
+  assert.ok(Math.abs(blended.annualSavings - expectedAnnual) < 1e-6);
+});
+
+test('formatCurrency adds thousands separators and getShortChartLabel maps long names', () => {
+  assert.equal(formatCurrency(2076.48), '$2,076.48');
+  assert.equal(formatCurrency(-12.5), '-$12.50');
+  assert.equal(getShortChartLabel('Electric Clothes Dryer'), 'Clothes Dryer');
+  assert.equal(getShortChartLabel('Level 2 EV Charger'), 'EV Charger');
+});
+
+test('build24HourSchedule maps 24 hours accurately including overnight wrap', () => {
+  const pse327 = getPresetById('pse-327');
+  const slots = build24HourSchedule(
+    pse327.winter.peakHours,
+    pse327.winter.superOffPeakHours,
+    pse327.winter,
+  );
+  assert.equal(slots.length, 24);
+  assert.equal(slots[0].tier, 'superOffPeak'); // 12 AM
+  assert.equal(slots[7].tier, 'peak'); // 7 AM
+  assert.equal(slots[12].tier, 'offPeak'); // 12 PM
+  assert.equal(slots[18].tier, 'peak'); // 6 PM
+  assert.equal(slots[23].tier, 'superOffPeak'); // 11 PM
+
+  const overnight = expandHourRange(23, 7);
+  assert.deepEqual(overnight, [23, 0, 1, 2, 3, 4, 5, 6]);
+});
+
+test('validateCustomAppliance rejects empty/out-of-range fields and accepts valid input', () => {
+  const invalid = validateCustomAppliance({
+    name: '   ',
+    watts: '0',
+    hoursPerRun: '30',
+    runsPerWeek: '-1',
+  });
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors.name);
+  assert.ok(invalid.errors.watts);
+  assert.ok(invalid.errors.hoursPerRun);
+  assert.ok(invalid.errors.runsPerWeek);
+
+  const valid = validateCustomAppliance({
+    name: 'Home Server Rack',
+    watts: '450',
+    hoursPerRun: '4.5',
+    runsPerWeek: '7',
+  });
+  assert.equal(valid.valid, true);
+  assert.deepEqual(valid.parsed, {
+    name: 'Home Server Rack',
+    watts: 450,
+    hoursPerRun: 4.5,
+    runsPerWeek: 7,
+  });
+});
+
+test('buildShareSummaryText formats utility name, savings, and appliance breakdown', () => {
+  const pge = getPresetById('pge-etouc');
+  const summary = calculatePortfolioSummary(DEFAULT_APPLIANCES, pge.summer);
+  const text = buildShareSummaryText({
+    utilityName: pge.shortName,
+    season: 'summer',
+    isCustomPlan: false,
+    rates: pge.summer,
+    summary,
+  });
+  assert.ok(text.includes('PG&E E-TOU-C (Summer)'));
+  assert.ok(text.includes('Estimated Monthly Savings:'));
+  assert.ok(text.includes('Level 2 EV Charger:'));
+});
