@@ -50,7 +50,9 @@ export function Header() {
         {/* Zone 3: Single subtle support link */}
         <div className="flex items-center shrink-0">
           <a
-            href="#kofi-placeholder"
+            href="https://buy.stripe.com/00w5kF2zfg8P0fJ5GU43S00"
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[38px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
           >
             <Coffee className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />

@@ -47,7 +47,9 @@ export function Footer({ onOpenModal }: FooterProps) {
             Contact
           </button>
           <a
-            href="#kofi-placeholder"
+            href="https://buy.stripe.com/00w5kF2zfg8P0fJ5GU43S00"
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-amber-700 hover:text-amber-800 hover:underline underline-offset-4 min-h-[36px]"
           >
             <Coffee className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
